@@ -37,13 +37,17 @@ pub struct JwtVerifier {
 impl JwtVerifier {
     /// Legacy Supabase projects sign with a shared HS256 secret.
     pub fn from_hs256_secret(secret: &[u8]) -> Self {
-        Self { keys: Keys::Secret(DecodingKey::from_secret(secret)) }
+        Self {
+            keys: Keys::Secret(DecodingKey::from_secret(secret)),
+        }
     }
 
     /// Newer projects publish public keys at a JWKS URL; pass the fetched JSON here.
     pub fn from_jwks_json(json: &str) -> Result<Self, AuthError> {
         let set: JwkSet = serde_json::from_str(json).map_err(|_| AuthError::Invalid)?;
-        Ok(Self { keys: Keys::Jwks(set) })
+        Ok(Self {
+            keys: Keys::Jwks(set),
+        })
     }
 
     pub fn verify(&self, token: &str) -> Result<Claims, AuthError> {
@@ -64,7 +68,9 @@ impl JwtVerifier {
         let mut v = Validation::new(alg);
         v.set_audience(&["authenticated"]);
         v.set_required_spec_claims(&["exp", "sub", "aud"]);
-        decode::<Claims>(token, &key, &v).map(|d| d.claims).map_err(|_| AuthError::Invalid)
+        decode::<Claims>(token, &key, &v)
+            .map(|d| d.claims)
+            .map_err(|_| AuthError::Invalid)
     }
 }
 
@@ -104,13 +110,13 @@ impl Role {
     pub fn can(self, p: Permission) -> bool {
         use Permission::*;
         use Role::*;
-        match (self, p) {
-            (_, View) => true,
-            (Owner | Admin | Marketer | Agent, Work) => true,
-            (Owner | Admin | Marketer, ManageMarketing) => true,
-            (Owner | Admin, ManageSettings | ManageTeam) => true,
-            _ => false,
-        }
+        matches!(
+            (self, p),
+            (_, View)
+                | (Owner | Admin | Marketer | Agent, Work)
+                | (Owner | Admin | Marketer, ManageMarketing)
+                | (Owner | Admin, ManageSettings | ManageTeam)
+        )
     }
 
     pub fn parse(s: &str) -> Option<Role> {
@@ -142,20 +148,30 @@ mod tests {
     const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
 
     fn now() -> u64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
     }
 
     fn token(exp: u64, aud: &str, secret: &[u8]) -> String {
         let claims = serde_json::json!({
             "sub": Uuid::nil().to_string(), "exp": exp, "aud": aud, "email": "a@x.com"
         });
-        encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(secret)).unwrap()
+        encode(
+            &Header::new(Algorithm::HS256),
+            &claims,
+            &EncodingKey::from_secret(secret),
+        )
+        .unwrap()
     }
 
     #[test]
     fn accepts_valid_token() {
         let v = JwtVerifier::from_hs256_secret(SECRET);
-        let c = v.verify(&token(now() + 60, "authenticated", SECRET)).unwrap();
+        let c = v
+            .verify(&token(now() + 60, "authenticated", SECRET))
+            .unwrap();
         assert_eq!(c.sub, Uuid::nil());
         assert_eq!(c.email.as_deref(), Some("a@x.com"));
     }
@@ -163,9 +179,17 @@ mod tests {
     #[test]
     fn rejects_expired_wrong_audience_and_wrong_secret() {
         let v = JwtVerifier::from_hs256_secret(SECRET);
-        assert!(v.verify(&token(now() - 3600, "authenticated", SECRET)).is_err());
+        assert!(v
+            .verify(&token(now() - 3600, "authenticated", SECRET))
+            .is_err());
         assert!(v.verify(&token(now() + 60, "anon", SECRET)).is_err());
-        assert!(v.verify(&token(now() + 60, "authenticated", b"another-secret-another-secret-xx")).is_err());
+        assert!(v
+            .verify(&token(
+                now() + 60,
+                "authenticated",
+                b"another-secret-another-secret-xx"
+            ))
+            .is_err());
         assert!(v.verify("garbage").is_err());
     }
 

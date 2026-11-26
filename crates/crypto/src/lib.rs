@@ -37,7 +37,9 @@ impl Key {
 
     /// Parse a base64 string holding exactly 32 bytes (the MASTER_KEY env var).
     pub fn from_base64(s: &str) -> Result<Key, CryptoError> {
-        let mut bytes = STANDARD.decode(s.trim()).map_err(|_| CryptoError::BadMasterKey)?;
+        let mut bytes = STANDARD
+            .decode(s.trim())
+            .map_err(|_| CryptoError::BadMasterKey)?;
         let result = <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| CryptoError::BadMasterKey);
         bytes.zeroize();
         result.map(Key)
@@ -62,17 +64,34 @@ pub fn encrypt(key: &Key, plaintext: &[u8], aad: &[u8]) -> Sealed {
     let mut nonce = [0u8; NONCE_LEN];
     rand::rngs::OsRng.fill_bytes(&mut nonce);
     let ciphertext = cipher(key)
-        .encrypt(Nonce::from_slice(&nonce), Payload { msg: plaintext, aad })
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .expect("AES-GCM encryption does not fail for valid inputs");
     Sealed { nonce, ciphertext }
 }
 
-pub fn decrypt(key: &Key, nonce: &[u8], ciphertext: &[u8], aad: &[u8]) -> Result<Vec<u8>, CryptoError> {
+pub fn decrypt(
+    key: &Key,
+    nonce: &[u8],
+    ciphertext: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>, CryptoError> {
     if nonce.len() != NONCE_LEN {
         return Err(CryptoError::Malformed);
     }
     cipher(key)
-        .decrypt(Nonce::from_slice(nonce), Payload { msg: ciphertext, aad })
+        .decrypt(
+            Nonce::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad,
+            },
+        )
         .map_err(|_| CryptoError::Decrypt)
 }
 
@@ -145,11 +164,17 @@ mod tests {
         let (m1, m2) = (Key::generate(), Key::generate());
         let dek = Key::generate();
         let wrapped = wrap_dek(&m1, &dek);
-        assert_eq!(unwrap_dek(&m1, &wrapped).unwrap().to_base64(), dek.to_base64());
+        assert_eq!(
+            unwrap_dek(&m1, &wrapped).unwrap().to_base64(),
+            dek.to_base64()
+        );
         assert!(unwrap_dek(&m2, &wrapped).is_err());
 
         let rotated = rewrap_dek(&m1, &m2, &wrapped).unwrap();
-        assert_eq!(unwrap_dek(&m2, &rotated).unwrap().to_base64(), dek.to_base64());
+        assert_eq!(
+            unwrap_dek(&m2, &rotated).unwrap().to_base64(),
+            dek.to_base64()
+        );
         assert!(unwrap_dek(&m1, &rotated).is_err());
     }
 

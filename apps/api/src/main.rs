@@ -1,5 +1,13 @@
-use std::net::SocketAddr;
+use jinz_api::{app, AppState};
+use jinz_auth::JwtVerifier;
+use jinz_db::Db;
+use std::{net::SocketAddr, sync::Arc};
+use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::EnvFilter;
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("missing environment variable {name}"))
+}
 
 #[tokio::main]
 async fn main() {
@@ -7,6 +15,27 @@ async fn main() {
         .json()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
+
+    let db = Db::connect(&env("DATABASE_URL"))
+        .await
+        .expect("connect to database");
+
+    // Either a shared HS256 secret (older Supabase projects) or a JWKS document fetched at startup.
+    let verifier = if let Ok(secret) = std::env::var("SUPABASE_JWT_SECRET") {
+        JwtVerifier::from_hs256_secret(secret.as_bytes())
+    } else {
+        let json = std::fs::read_to_string(env("SUPABASE_JWKS_FILE")).expect("read JWKS file");
+        JwtVerifier::from_jwks_json(&json).expect("parse JWKS")
+    };
+
+    let state = AppState {
+        db,
+        verifier: Arc::new(verifier),
+    };
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_headers(Any)
+        .allow_methods(Any);
 
     let port: u16 = std::env::var("API_PORT")
         .ok()
@@ -17,7 +46,7 @@ async fn main() {
         .await
         .expect("bind port");
     tracing::info!(%addr, "api listening");
-    axum::serve(listener, jinz_api::app())
+    axum::serve(listener, app(state).layer(cors))
         .await
         .expect("server");
 }
