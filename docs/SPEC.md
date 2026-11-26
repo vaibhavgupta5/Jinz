@@ -697,7 +697,7 @@ Green hue ≈ 152. Neutrals carry a faint green tint (chroma 0.003–0.012). **R
   --accent: oklch(0.948 0.024 152);           /* hover/selected row tint */
   --accent-foreground: oklch(0.26 0.04 152);
 
-  --brand: oklch(0.6 0.15 152);               /* the green: Create/Publish, active, success */
+  --brand: oklch(0.52 0.15 152);              /* the green: Create/Publish, active, success */
   --brand-foreground: oklch(0.99 0.01 152);
   --success: oklch(0.6 0.15 152);
   --warning: oklch(0.78 0.15 78);
