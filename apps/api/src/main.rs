@@ -28,9 +28,17 @@ async fn main() {
         JwtVerifier::from_jwks_json(&json).expect("parse JWKS")
     };
 
+    let master = jinz_crypto::Key::from_base64(&env("MASTER_KEY"))
+        .expect("MASTER_KEY must be 32 bytes, base64");
     let state = AppState {
         db,
         verifier: Arc::new(verifier),
+        master: Arc::new(master),
+        webhook_secret: Arc::new(
+            std::env::var("RAZORPAY_WEBHOOK_SECRET")
+                .unwrap_or_default()
+                .into_bytes(),
+        ),
     };
     let cors = CorsLayer::new()
         .allow_origin(Any)

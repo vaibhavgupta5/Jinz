@@ -24,13 +24,22 @@ fn hmac_hex(secret: &[u8], msg: &[u8]) -> String {
 /// Verify a Razorpay webhook: `X-Razorpay-Signature` is HMAC-SHA256 of the raw body.
 pub fn verify_webhook(secret: &[u8], raw_body: &[u8], signature_hex: &str) -> bool {
     let want = hmac_hex(secret, raw_body);
-    want.as_bytes().ct_eq(signature_hex.trim().as_bytes()).into()
+    want.as_bytes()
+        .ct_eq(signature_hex.trim().as_bytes())
+        .into()
 }
 
 /// Verify the checkout callback: HMAC of "order_id|payment_id".
-pub fn verify_checkout(secret: &[u8], order_id: &str, payment_id: &str, signature_hex: &str) -> bool {
+pub fn verify_checkout(
+    secret: &[u8],
+    order_id: &str,
+    payment_id: &str,
+    signature_hex: &str,
+) -> bool {
     let want = hmac_hex(secret, format!("{order_id}|{payment_id}").as_bytes());
-    want.as_bytes().ct_eq(signature_hex.trim().as_bytes()).into()
+    want.as_bytes()
+        .ct_eq(signature_hex.trim().as_bytes())
+        .into()
 }
 
 pub fn sign_for_tests(secret: &[u8], msg: &[u8]) -> String {

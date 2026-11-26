@@ -25,7 +25,10 @@ pub trait Carrier: Send + Sync {
         &self,
         call: &OutboundCall<'_>,
     ) -> impl std::future::Future<Output = Result<String, CarrierError>> + Send;
-    fn hang_up(&self, carrier_call_id: &str) -> impl std::future::Future<Output = Result<(), CarrierError>> + Send;
+    fn hang_up(
+        &self,
+        carrier_call_id: &str,
+    ) -> impl std::future::Future<Output = Result<(), CarrierError>> + Send;
 }
 
 #[derive(Default)]
@@ -54,10 +57,20 @@ mod tests {
 
     #[tokio::test]
     async fn fake_carrier_places_and_rejects() {
-        let f = FakeCarrier { fail_numbers: vec!["+919999999999".into()], ..Default::default() };
-        let ok = OutboundCall { from_e164: "+911", to_e164: "+912", answer_url: "x" };
+        let f = FakeCarrier {
+            fail_numbers: vec!["+919999999999".into()],
+            ..Default::default()
+        };
+        let ok = OutboundCall {
+            from_e164: "+911",
+            to_e164: "+912",
+            answer_url: "x",
+        };
         assert_eq!(f.place_call(&ok).await.unwrap(), "call-1");
-        let bad = OutboundCall { to_e164: "+919999999999", ..ok };
+        let bad = OutboundCall {
+            to_e164: "+919999999999",
+            ..ok
+        };
         assert!(f.place_call(&bad).await.is_err());
     }
 }

@@ -9,6 +9,10 @@ use uuid::Uuid;
 pub struct AppState {
     pub db: Db,
     pub verifier: Arc<JwtVerifier>,
+    /// Master key that wraps each org's data key.
+    pub master: Arc<jinz_crypto::Key>,
+    /// Razorpay webhook secret. Empty means webhooks are refused.
+    pub webhook_secret: Arc<Vec<u8>>,
 }
 
 /// The signed-in user, from a verified Supabase token.

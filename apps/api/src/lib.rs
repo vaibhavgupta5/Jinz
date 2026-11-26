@@ -1,9 +1,13 @@
+mod campaigns;
 mod contacts;
+pub mod engine;
 mod error;
 mod orgs;
+mod settings;
 mod state;
 
 pub use error::ApiError;
+pub use settings::read_key;
 pub use state::AppState;
 
 use axum::{
@@ -31,6 +35,26 @@ pub fn app(state: AppState) -> Router {
             put(contacts::set_consent),
         )
         .route("/orgs/{org_id}/credits", get(contacts::balance))
+        .route(
+            "/orgs/{org_id}/campaigns",
+            get(campaigns::list).post(campaigns::create),
+        )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}/estimate",
+            get(campaigns::estimate),
+        )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}/launch",
+            post(campaigns::launch),
+        )
+        .route("/orgs/{org_id}/campaigns/{id}/stop", post(campaigns::stop))
+        .route("/orgs/{org_id}/report", get(campaigns::report))
+        .route("/orgs/{org_id}/provider-keys", get(settings::list_keys))
+        .route(
+            "/orgs/{org_id}/provider-keys/{provider}",
+            put(settings::put_key).delete(settings::delete_key),
+        )
+        .route("/webhooks/razorpay", post(settings::razorpay_webhook))
         .route("/invites/accept", post(orgs::accept_invite))
         .with_state(state)
 }

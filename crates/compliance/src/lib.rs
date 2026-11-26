@@ -108,7 +108,10 @@ mod tests {
     fn opted_out_blocks_everything() {
         let p = Policy::default();
         for ch in [Channel::WhatsApp, Channel::Call] {
-            assert_eq!(check(&p, ch, &r("opted_out", "not_dnd"), at_ist(12, 0)), Some(Block::OptedOut));
+            assert_eq!(
+                check(&p, ch, &r("opted_out", "not_dnd"), at_ist(12, 0)),
+                Some(Block::OptedOut)
+            );
         }
     }
 
@@ -116,10 +119,22 @@ mod tests {
     fn calls_need_consent_dnd_clear_and_hours() {
         let p = Policy::default();
         let now = at_ist(12, 0);
-        assert_eq!(check(&p, Channel::Call, &r("opted_in", "not_dnd"), now), None);
-        assert_eq!(check(&p, Channel::Call, &r("opted_in", "dnd"), now), Some(Block::OnDndList));
-        assert_eq!(check(&p, Channel::Call, &r("opted_in", "unknown"), now), Some(Block::DndUnchecked));
-        assert_eq!(check(&p, Channel::Call, &r("unknown", "not_dnd"), now), Some(Block::NoConsent));
+        assert_eq!(
+            check(&p, Channel::Call, &r("opted_in", "not_dnd"), now),
+            None
+        );
+        assert_eq!(
+            check(&p, Channel::Call, &r("opted_in", "dnd"), now),
+            Some(Block::OnDndList)
+        );
+        assert_eq!(
+            check(&p, Channel::Call, &r("opted_in", "unknown"), now),
+            Some(Block::DndUnchecked)
+        );
+        assert_eq!(
+            check(&p, Channel::Call, &r("unknown", "not_dnd"), now),
+            Some(Block::NoConsent)
+        );
         assert_eq!(
             check(&p, Channel::Call, &r("opted_in", "not_dnd"), at_ist(21, 30)),
             Some(Block::OutsideCallingHours)
@@ -133,8 +148,27 @@ mod tests {
     #[test]
     fn whatsapp_allows_unknown_by_default() {
         let p = Policy::default();
-        assert_eq!(check(&p, Channel::WhatsApp, &r("unknown", "unknown"), at_ist(23, 0)), None);
-        let strict = Policy { wa_allow_unknown: false, ..Policy::default() };
-        assert_eq!(check(&strict, Channel::WhatsApp, &r("unknown", "unknown"), at_ist(10, 0)), Some(Block::NoConsent));
+        assert_eq!(
+            check(
+                &p,
+                Channel::WhatsApp,
+                &r("unknown", "unknown"),
+                at_ist(23, 0)
+            ),
+            None
+        );
+        let strict = Policy {
+            wa_allow_unknown: false,
+            ..Policy::default()
+        };
+        assert_eq!(
+            check(
+                &strict,
+                Channel::WhatsApp,
+                &r("unknown", "unknown"),
+                at_ist(10, 0)
+            ),
+            Some(Block::NoConsent)
+        );
     }
 }

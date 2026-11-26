@@ -8,6 +8,10 @@ license.workspace = true
 jinz-core.workspace = true
 jinz-db = { path = "../../crates/db" }
 jinz-auth = { path = "../../crates/auth" }
+jinz-wa = { path = "../../crates/wa" }
+jinz-compliance = { path = "../../crates/compliance" }
+jinz-billing = { path = "../../crates/billing" }
+jinz-crypto = { path = "../../crates/crypto" }
 tokio.workspace = true
 axum.workspace = true
 serde.workspace = true
@@ -18,8 +22,9 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 sha2 = "0.10"
 base64 = "0.22"
-rand = "0.8"
 csv = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json"] }
+rand = "0.8"
 tower-http = { version = "0.6", features = ["cors"] }
 
 [dev-dependencies]

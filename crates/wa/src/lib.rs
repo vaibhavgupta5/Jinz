@@ -64,7 +64,7 @@ impl Speed {
 pub fn next_delay(speed: Speed, sent_so_far: u32, rng: &mut impl Rng) -> Duration {
     let (lo, hi) = speed.range_secs();
     let mut secs = rng.gen_range(lo..=hi);
-    if sent_so_far > 0 && sent_so_far % 20 == 0 {
+    if sent_so_far > 0 && sent_so_far.is_multiple_of(20) {
         secs += rng.gen_range(120..=300);
     }
     Duration::from_secs(secs)
@@ -124,7 +124,10 @@ mod tests {
     use rand::{rngs::StdRng, SeedableRng};
 
     fn vars(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
@@ -133,7 +136,10 @@ mod tests {
         let v = vars(&[("name", "Asha")]);
         assert_eq!(render("Hi {name}, offer!", &v, &mut r), "Hi Asha, offer!");
         assert_eq!(render("Hi {city:there}", &v, &mut r), "Hi there");
-        assert_eq!(render("Hi {name:friend}", &vars(&[("name", "")]), &mut r), "Hi friend");
+        assert_eq!(
+            render("Hi {name:friend}", &vars(&[("name", "")]), &mut r),
+            "Hi friend"
+        );
         assert_eq!(render("broken {name", &v, &mut r), "broken {name");
     }
 
@@ -167,9 +173,15 @@ mod tests {
 
     #[tokio::test]
     async fn fake_sender_records_and_fails_listed_numbers() {
-        let f = FakeSender { not_on_whatsapp: vec!["+911".into()], ..Default::default() };
+        let f = FakeSender {
+            not_on_whatsapp: vec!["+911".into()],
+            ..Default::default()
+        };
         assert!(f.send_text("+912", "hi").await.is_ok());
-        assert!(matches!(f.send_text("+911", "hi").await, Err(SendError::NotOnWhatsApp)));
+        assert!(matches!(
+            f.send_text("+911", "hi").await,
+            Err(SendError::NotOnWhatsApp)
+        ));
         assert_eq!(f.sent.lock().unwrap().len(), 1);
     }
 }

@@ -14,13 +14,14 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 7] = [
     include_str!("../../../supabase/tests/prelude.sql"),
     include_str!("../../../supabase/migrations/20260101000001_tenancy.sql"),
     include_str!("../../../supabase/migrations/20260101000002_whatsapp_contacts.sql"),
     include_str!("../../../supabase/migrations/20260101000003_messaging_campaigns.sql"),
     include_str!("../../../supabase/migrations/20260101000004_calls_voice_billing.sql"),
     include_str!("../../../supabase/migrations/20260101000005_rls.sql"),
+    include_str!("../../../supabase/migrations/20260101000006_rates_seed.sql"),
 ];
 
 struct Harness {
@@ -57,6 +58,8 @@ impl Harness {
         let state = AppState {
             db: Db::from_pool(pool.clone()),
             verifier: Arc::new(JwtVerifier::from_hs256_secret(SECRET)),
+            master: Arc::new(jinz_crypto::Key::generate()),
+            webhook_secret: Arc::new(b"whsec".to_vec()),
         };
         Some(Harness {
             router: app(state),
@@ -484,4 +487,254 @@ async fn parallel_holds_cannot_overspend() {
         }
     }
     assert_eq!(placed, 3, "10,000 paise only covers three holds of 3,000");
+}
+
+async fn wa_account(h: &Harness, org: &str, cap: i32) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "insert into wa_accounts (id, org_id, status, daily_cap) values ($1, $2, 'connected', $3)",
+    )
+    .bind(id)
+    .bind(org.parse::<Uuid>().unwrap())
+    .bind(cap)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn campaign_runs_end_to_end_and_charges_only_for_sent() {
+    use jinz_api::engine::{run, Pacing};
+    use jinz_wa::FakeSender;
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let csv = "name,phone,tags\nAsha,9876543210,promo\nRaj,9876543211,promo\nMeera,9876543212,promo\nOut,9876543213,promo\n";
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": csv})),
+    )
+    .await;
+    // One person opted out: must be skipped, not messaged.
+    sqlx::query("update contacts set wa_consent = 'opted_out' where phone_e164 = '+919876543213'")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+
+    let (s, c) = h.call("POST", &format!("/orgs/{org}/campaigns"), Some(&tok),
+        Some(json!({"name": "Diwali", "body": "Hi {name:friend}, {sale|offer} today!", "tag": "promo", "wa_account_id": acct}))).await;
+    assert_eq!(s, 201);
+    let cid = c["id"].as_str().unwrap().to_string();
+
+    let (_, est) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/campaigns/{cid}/estimate"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(est["recipients"], 3);
+
+    // No credits yet: launching must fail with a clear message.
+    let launch = format!("/orgs/{org}/campaigns/{cid}/launch");
+    let (s, e) = h.call("POST", &launch, Some(&tok), None).await;
+    assert_eq!(s, 400);
+    assert!(
+        e["error"].as_str().unwrap().contains("Not enough credits"),
+        "{e}"
+    );
+
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 1_000, "p1").await.unwrap();
+    let (s, l) = h.call("POST", &launch, Some(&tok), None).await;
+    assert_eq!(s, 200, "{l}");
+    assert_eq!(
+        (
+            l["recipients"].as_i64(),
+            l["skipped"].as_i64(),
+            l["held_paise"].as_i64()
+        ),
+        (Some(3), Some(1), Some(30))
+    );
+    assert_eq!(
+        h.call("POST", &launch, Some(&tok), None).await.0,
+        400,
+        "no double launch"
+    );
+
+    // One number is not on WhatsApp: it fails, and is not charged.
+    let sender = FakeSender {
+        not_on_whatsapp: vec!["+919876543211".into()],
+        ..Default::default()
+    };
+    let r = run(&db, org_id, cid.parse().unwrap(), &sender, Pacing::Off)
+        .await
+        .unwrap();
+    assert_eq!((r.sent, r.failed, r.finished), (2, 1, true));
+    let sent = sender.sent.lock().unwrap().clone();
+    assert!(
+        sent.iter()
+            .all(|(_, b)| b.starts_with("Hi ") && !b.contains('{')),
+        "{sent:?}"
+    );
+    assert!(sent
+        .iter()
+        .any(|(p, b)| p == "+919876543210" && b.starts_with("Hi Asha")));
+
+    let bal = db.balance(org_id).await.unwrap();
+    assert_eq!(
+        (bal.balance_paise, bal.held_paise),
+        (980, 0),
+        "2 sent x 10 paise"
+    );
+    let (_, list) = h
+        .call("GET", &format!("/orgs/{org}/campaigns"), Some(&tok), None)
+        .await;
+    let row = &list["campaigns"][0];
+    assert_eq!(
+        (
+            row["status"].as_str(),
+            row["sent"].as_i64(),
+            row["failed"].as_i64(),
+            row["skipped"].as_i64()
+        ),
+        (Some("completed"), Some(2), Some(1), Some(1))
+    );
+    let (_, rep) = h
+        .call("GET", &format!("/orgs/{org}/report"), Some(&tok), None)
+        .await;
+    assert_eq!(
+        (rep["messages_sent"].as_i64(), rep["spent_paise"].as_i64()),
+        (Some(2), Some(20))
+    );
+}
+
+#[tokio::test]
+async fn daily_cap_pauses_sending_and_stop_refunds_unused() {
+    use jinz_api::engine::{run, Pacing};
+    use jinz_wa::FakeSender;
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 2).await;
+    let csv = "phone\n9876543210\n9876543211\n9876543212\n9876543213\n";
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": csv})),
+    )
+    .await;
+    let (_, c) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/campaigns"),
+            Some(&tok),
+            Some(json!({"name": "x", "body": "hello", "wa_account_id": acct})),
+        )
+        .await;
+    let cid = c["id"].as_str().unwrap().to_string();
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 1_000, "p").await.unwrap();
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/campaigns/{cid}/launch"),
+        Some(&tok),
+        None,
+    )
+    .await;
+    let sender = FakeSender::default();
+    let r = run(&db, org_id, cid.parse().unwrap(), &sender, Pacing::Off)
+        .await
+        .unwrap();
+    assert_eq!((r.sent, r.stopped_by_cap, r.finished), (2, true, false));
+    let (s, _) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/campaigns/{cid}/stop"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    let bal = db.balance(org_id).await.unwrap();
+    assert_eq!((bal.balance_paise, bal.available_paise), (980, 980));
+}
+
+#[tokio::test]
+async fn provider_keys_are_encrypted_and_never_returned() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let uri = format!("/orgs/{org}/provider-keys/gemini");
+    let (s, r) = h
+        .call(
+            "PUT",
+            &uri,
+            Some(&tok),
+            Some(json!({"key": "AIzaSyDUMMYSECRET1234"})),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(r["last4"], "1234");
+    let (_, list) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/provider-keys"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert!(!list.to_string().contains("DUMMYSECRET"));
+    let raw: Vec<u8> = sqlx::query_scalar("select ciphertext from provider_keys")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("DUMMYSECRET"));
+    assert_eq!(
+        h.call(
+            "PUT",
+            &format!("/orgs/{org}/provider-keys/bogus"),
+            Some(&tok),
+            Some(json!({"key": "12345678"}))
+        )
+        .await
+        .0,
+        400
+    );
+}
+
+#[tokio::test]
+async fn razorpay_webhook_needs_signature_and_credits_once() {
+    let h = harness!();
+    let (_, org, _) = org_with_owner(&h, "o@x.com").await;
+    let body = json!({"event": "payment.captured", "payload": {"payment": {"entity": {
+        "id": "pay_1", "order_id": "order_1", "amount": 11800, "notes": {"org_id": org}}}}})
+    .to_string();
+    let send = |sig: String| {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/webhooks/razorpay")
+            .header("x-razorpay-signature", sig)
+            .body(Body::from(body.clone()))
+            .unwrap();
+        h.router.clone().oneshot(req)
+    };
+    assert_eq!(send("bad".into()).await.unwrap().status().as_u16(), 401);
+    let good = jinz_billing::sign_for_tests(b"whsec", body.as_bytes());
+    assert_eq!(send(good.clone()).await.unwrap().status().as_u16(), 200);
+    assert_eq!(send(good).await.unwrap().status().as_u16(), 200);
+    let db = Db::from_pool(h.pool.clone());
+    assert_eq!(
+        db.balance(org.parse().unwrap())
+            .await
+            .unwrap()
+            .balance_paise,
+        10_000,
+        "18% GST removed, credited once"
+    );
 }
