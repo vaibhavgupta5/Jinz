@@ -1206,14 +1206,30 @@ dependencies = [
 [[package]]
 name = "jinz-billing"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "jinz-core",
+ "sha2",
+ "subtle",
+]
 
 [[package]]
 name = "jinz-carrier"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "jinz-compliance"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jinz-core",
+]
 
 [[package]]
 name = "jinz-core"
@@ -1280,6 +1296,12 @@ version = "0.1.0"
 [[package]]
 name = "jinz-wa"
 version = "0.1.0"
+dependencies = [
+ "rand 0.8.8",
+ "serde",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "jinz-wa-engine"

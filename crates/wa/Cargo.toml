@@ -5,3 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+rand = "0.8"
+serde.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
