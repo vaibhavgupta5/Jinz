@@ -11,3 +11,11 @@
 - `/me` returns each org as `{id, name, role}`. Non-members get 403 (never 404) for org routes so org ids cannot be probed.
 - API tests need two containers: Postgres on port 54398 (`make db-test` starts it) and Valkey on 63791. They skip with a message if those are not running.
 - Auth supports an HS256 secret or a JWKS file. JWKS verification with real keys is untested so far (only the HS256 path has tests).
+
+## Build status (honest)
+- Campaign engine lives in `apps/api/src/engine.rs` for now (needs a worker binary to call `run` on a schedule; not wired).
+- `jinz_wa::Sender` and `jinz_carrier::Carrier` have fakes only. The real whatsapp-rust and Plivo clients are not built; they need a phone / carrier account.
+- WhatsApp price per message (10 paise) is a placeholder in `supabase/migrations/..06_rates_seed.sql`.
+- Web login is still a placeholder; screens read `VITE_API_URL`, `VITE_DEV_TOKEN`, `VITE_ORG_ID`.
+- BYOK keys are stored encrypted but not yet tested against the providers (status stays "unknown").
+- API now needs `MASTER_KEY` (base64, 32 bytes) and optionally `RAZORPAY_WEBHOOK_SECRET`.
