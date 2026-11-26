@@ -6,3 +6,8 @@
 - The shadcn CLI installed an unrelated npm package named `cn` and imported from it. Removed it and pointed imports at `@/lib/utils`.
 - TypeScript 7 removed `baseUrl`, so the `@/*` alias uses `paths` only.
 - Login page and sidebar credits are placeholders until the auth and billing phases.
+- BullMQ for Rust (`bullmq-official` 1.5.2): the README example is out of date. Real constructors are `Queue::with_options(name, QueueOptions)` and `Worker::with_options(name, closure, WorkerOptions)`, and jobs are added with the `queue.add(name, data).attempts(..).backoff(..).delay(..).job_id(..)` builder. Delayed jobs, retries with backoff and job-id de-duplication are covered by tests in `crates/queue/tests`.
+- Per-queue rate limiting in BullMQ is not used yet. WhatsApp pacing uses one queue per account (concurrency 1) plus delayed jobs, as in the spec.
+- `/me` returns each org as `{id, name, role}`. Non-members get 403 (never 404) for org routes so org ids cannot be probed.
+- API tests need two containers: Postgres on port 54398 (`make db-test` starts it) and Valkey on 63791. They skip with a message if those are not running.
+- Auth supports an HS256 secret or a JWKS file. JWKS verification with real keys is untested so far (only the HS256 path has tests).
