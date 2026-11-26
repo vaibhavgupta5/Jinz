@@ -1,5 +1,8 @@
 //! Database access. Plain runtime-checked queries so builds do not need a live database.
 
+pub mod contacts;
+pub mod credits;
+
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};

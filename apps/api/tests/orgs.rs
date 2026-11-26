@@ -291,3 +291,197 @@ async fn invite_flow_and_role_rules() {
         .await;
     assert_eq!(s, 409);
 }
+
+async fn org_with_owner(h: &Harness, email: &str) -> (String, String, Uuid) {
+    let (id, tok) = h.user(email).await;
+    let (_, org) = h
+        .call("POST", "/orgs", Some(&tok), Some(json!({"name": "A"})))
+        .await;
+    (tok, org["id"].as_str().unwrap().to_string(), id)
+}
+
+#[tokio::test]
+async fn csv_import_cleans_dedupes_and_keeps_consent() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let csv = "Name,Mobile,City,Tags\nAsha,98765 43210,Pune,vip;lead\nRaj,+919876543210,,\nBad,12345,,\nNoPhone,,,\nMeera,9123456780,Delhi,lead\n";
+    let uri = format!("/orgs/{org}/contacts/import");
+    let (s, r) = h
+        .call(
+            "POST",
+            &uri,
+            Some(&tok),
+            Some(json!({"csv": csv, "wa_opted_in": true, "tag": "Diwali"})),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["created"], 2);
+    assert_eq!(r["duplicates_in_file"], 1);
+    assert_eq!(r["invalid"].as_array().unwrap().len(), 2);
+
+    // Mark Asha opted out, then re-import: consent must not be overwritten, tags merge.
+    let (_, list) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/contacts?q=Asha"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    let asha = list["contacts"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(list["contacts"][0]["phone_e164"], "+919876543210");
+    assert_eq!(list["contacts"][0]["fields"]["City"], "Pune");
+    let (s, _) = h
+        .call(
+            "PUT",
+            &format!("/orgs/{org}/contacts/{asha}/consent"),
+            Some(&tok),
+            Some(json!({"channel": "wa", "value": "opted_out"})),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (_, r) = h
+        .call(
+            "POST",
+            &uri,
+            Some(&tok),
+            Some(json!({"csv": "phone,tags\n9876543210,newtag\n", "wa_opted_in": true})),
+        )
+        .await;
+    assert_eq!(r["updated"], 1);
+    let (_, list) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/contacts?tag=newtag"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    let c = &list["contacts"][0];
+    assert_eq!(c["wa_consent"], "opted_out");
+    assert!(c["tags"].as_array().unwrap().len() >= 3);
+
+    let (s, _) = h
+        .call("POST", &uri, Some(&tok), Some(json!({"csv": "name\nx\n"})))
+        .await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn contacts_are_private_to_their_org_and_agents_cannot_import() {
+    let h = harness!();
+    let (a, org_a, _) = org_with_owner(&h, "a@x.com").await;
+    let (b, _, _) = org_with_owner(&h, "b@x.com").await;
+    let uri = format!("/orgs/{org_a}/contacts/import");
+    h.call(
+        "POST",
+        &uri,
+        Some(&a),
+        Some(json!({"csv": "phone\n9876543210\n"})),
+    )
+    .await;
+    assert_eq!(
+        h.call("GET", &format!("/orgs/{org_a}/contacts"), Some(&b), None)
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        h.call(
+            "POST",
+            &uri,
+            Some(&b),
+            Some(json!({"csv": "phone\n9876543211\n"}))
+        )
+        .await
+        .0,
+        403
+    );
+}
+
+#[tokio::test]
+async fn credits_hold_settle_release_and_idempotent_topup() {
+    use jinz_db::credits::HoldResult;
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let db = Db::from_pool(h.pool.clone());
+
+    assert!(db.topup(org_id, 100_000, "pay_1").await.unwrap());
+    assert!(
+        !db.topup(org_id, 100_000, "pay_1").await.unwrap(),
+        "repeat webhook must not double credit"
+    );
+    assert_eq!(
+        db.place_hold(org_id, "campaign", "c1", 60_000)
+            .await
+            .unwrap(),
+        HoldResult::Placed
+    );
+    assert_eq!(
+        db.place_hold(org_id, "campaign", "c1", 60_000)
+            .await
+            .unwrap(),
+        HoldResult::AlreadyHeld
+    );
+    assert!(matches!(
+        db.place_hold(org_id, "campaign", "c2", 60_000)
+            .await
+            .unwrap(),
+        HoldResult::Insufficient {
+            available_paise: 40_000
+        }
+    ));
+    let (_, bal) = h
+        .call("GET", &format!("/orgs/{org}/credits"), Some(&tok), None)
+        .await;
+    assert_eq!(bal["available_paise"], 40_000);
+
+    assert_eq!(
+        db.settle_hold(org_id, "campaign", "c1", 45_000)
+            .await
+            .unwrap(),
+        Some(45_000)
+    );
+    assert_eq!(
+        db.settle_hold(org_id, "campaign", "c1", 45_000)
+            .await
+            .unwrap(),
+        None,
+        "settle twice is a no-op"
+    );
+    assert_eq!(db.balance(org_id).await.unwrap().balance_paise, 55_000);
+
+    assert_eq!(
+        db.place_hold(org_id, "call", "k1", 5_000).await.unwrap(),
+        HoldResult::Placed
+    );
+    assert!(db.release_hold(org_id, "call", "k1").await.unwrap());
+    assert_eq!(db.balance(org_id).await.unwrap().available_paise, 55_000);
+}
+
+#[tokio::test]
+async fn parallel_holds_cannot_overspend() {
+    use jinz_db::credits::HoldResult;
+    let h = harness!();
+    let (_, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 10_000, "p").await.unwrap();
+    let mut tasks = Vec::new();
+    for i in 0..8 {
+        let db = db.clone();
+        tasks.push(tokio::spawn(async move {
+            db.place_hold(org_id, "call", &format!("k{i}"), 3_000)
+                .await
+                .unwrap()
+        }));
+    }
+    let mut placed = 0;
+    for t in tasks {
+        if t.await.unwrap() == HoldResult::Placed {
+            placed += 1;
+        }
+    }
+    assert_eq!(placed, 3, "10,000 paise only covers three holds of 3,000");
+}
