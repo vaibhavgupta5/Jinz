@@ -11,6 +11,8 @@ export default defineConfig({
     tailwindcss(),
   ],
   resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
+  // Env vars (VITE_*) live in the repo root .env
+  envDir: path.resolve(__dirname, "../.."),
   server: { port: 5173 },
   test: { environment: "node" },
 });

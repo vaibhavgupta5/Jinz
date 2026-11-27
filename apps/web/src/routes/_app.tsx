@@ -1,18 +1,36 @@
-import { Outlet, createFileRoute } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { Outlet, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { LogOut, Search } from "lucide-react";
 import { AppSidebar } from "@/components/app/app-sidebar";
 import { CommandPalette } from "@/components/app/command-palette";
 import { ThemeToggle } from "@/components/app/theme-toggle";
+import { Button } from "@/components/ui/button";
+import { api, orgPath, setCurrentOrg, type Me } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 
-export const Route = createFileRoute("/_app")({ component: AppLayout });
+export const Route = createFileRoute("/_app")({
+  beforeLoad: async () => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw redirect({ to: "/login" });
+    const me = await api<Me>("/me");
+    if (me.orgs.length === 0) throw redirect({ to: "/onboarding" });
+    setCurrentOrg(me.orgs[0].id);
+    return { me };
+  },
+  component: AppLayout,
+});
 
 function AppLayout() {
+  const navigate = useNavigate();
+  const credits = useQuery({
+    queryKey: ["credits"],
+    queryFn: () => api<{ available_paise: number }>(orgPath("/credits")),
+  });
   return (
     <SidebarProvider>
-      {/* Credits are a placeholder until billing is built. */}
-      <AppSidebar creditsPaise={0} />
+      <AppSidebar creditsPaise={credits.data?.available_paise ?? 0} />
       <SidebarInset>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger aria-label="Toggle sidebar" />
@@ -24,6 +42,9 @@ function AppLayout() {
               anywhere
             </span>
             <ThemeToggle />
+            <Button variant="ghost" size="sm" onClick={async () => { await supabase.auth.signOut(); await navigate({ to: "/login" }); }}>
+              <LogOut /> Log out
+            </Button>
           </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">

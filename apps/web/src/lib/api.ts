@@ -1,11 +1,13 @@
-// Small API client. Until Supabase sign-in is wired (needs a real project), the token and
-// workspace id come from env vars so the screens can be used against a local API.
+import { supabase } from "@/lib/supabase";
+
+// Small API client. Sends the signed-in user's Supabase token with every request.
 const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 
-export const devSession = {
-  token: import.meta.env.VITE_DEV_TOKEN as string | undefined,
-  orgId: import.meta.env.VITE_ORG_ID as string | undefined,
-};
+/** The workspace the user is working in. Set once after sign-in by the app layout. */
+let currentOrgId: string | null = null;
+export function setCurrentOrg(id: string | null) {
+  currentOrgId = id;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -16,23 +18,32 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method: init.method ?? "GET",
-    headers: {
-      "content-type": "application/json",
-      ...(devSession.token ? { authorization: `Bearer ${devSession.token}` } : {}),
-    },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? "Something went wrong. Please try again.", res.status);
-  return data as T;
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method: init.method ?? "GET",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    throw new ApiError("We could not reach the server. Check your internet and try again.", 0);
+  }
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(json.error ?? "Something went wrong. Please try again.", res.status);
+  return json as T;
 }
 
 export function orgPath(rest: string): string {
-  if (!devSession.orgId) throw new ApiError("No workspace selected. Set VITE_ORG_ID.", 0);
-  return `/orgs/${devSession.orgId}${rest}`;
+  if (!currentOrgId) throw new ApiError("No workspace selected.", 0);
+  return `/orgs/${currentOrgId}${rest}`;
 }
+
+export type Me = { user: { id: string; email: string | null }; orgs: { id: string; name: string; role: string }[] };
 
 export type Contact = {
   id: string;
