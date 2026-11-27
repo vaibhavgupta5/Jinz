@@ -1,0 +1,50 @@
+# Run everything:  docker compose up --build   (or: make up)
+# Reads secrets from .env in this folder. Database and auth stay on your Supabase project.
+services:
+  valkey:
+    image: valkey/valkey:8
+    restart: unless-stopped
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside Docker these differ from the host values in .env.
+      REDIS_URL: redis://valkey:6379
+      SUPABASE_JWKS_FILE: /etc/jinz/jwks.json
+      API_PORT: "8080"
+    volumes:
+      - ./supabase/jwks.json:/etc/jinz/jwks.json:ro
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      valkey:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  valkey-data:

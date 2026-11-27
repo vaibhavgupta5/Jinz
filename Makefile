@@ -1,7 +1,18 @@
-.PHONY: dev test lint fmt
+.PHONY: up down logs dev test lint fmt
+
+# Everything in Docker: valkey, api, web. Needs .env (see .env.example).
+up:
+	docker compose up --build -d
+	@echo "Web: http://localhost:5173   API: http://localhost:8080/health"
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f
 
 dev:
-	docker compose -f infra/docker-compose.yml up -d valkey
+	docker compose up -d valkey
 	cargo run -p jinz-api
 
 test:

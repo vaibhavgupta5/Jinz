@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+target
+**/node_modules
+apps/web/dist
+supabase/tests
+docs
+*.md
