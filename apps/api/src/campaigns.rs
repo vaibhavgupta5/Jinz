@@ -130,12 +130,14 @@ pub async fn list(
     s.authorize(org, c.sub, Permission::View).await?;
     let rows = sqlx::query(
         "select c.id, c.name, c.status, c.estimate_paise, c.spent_paise, c.created_at,
+           a.display_name as account_name, a.status as account_status,
            count(r.*) filter (where r.status = 'sent') as sent,
            count(r.*) filter (where r.status = 'failed') as failed,
            count(r.*) filter (where r.status = 'pending') as pending,
            count(r.*) filter (where r.status = 'skipped') as skipped
          from campaigns c left join campaign_recipients r on r.campaign_id = c.id
-         where c.org_id = $1 group by c.id order by c.id desc limit 100",
+         left join wa_accounts a on a.id = c.wa_account_ids[1]
+         where c.org_id = $1 group by c.id, a.id order by c.id desc limit 100",
     )
     .bind(org)
     .fetch_all(&s.db.pool)
@@ -146,6 +148,7 @@ pub async fn list(
         "estimate_paise": r.get::<i64, _>("estimate_paise"), "spent_paise": r.get::<i64, _>("spent_paise"),
         "sent": r.get::<i64, _>("sent"), "failed": r.get::<i64, _>("failed"),
         "pending": r.get::<i64, _>("pending"), "skipped": r.get::<i64, _>("skipped"),
+        "account_name": r.get::<Option<String>, _>("account_name"), "account_status": r.get::<Option<String>, _>("account_status"),
     })).collect();
     Ok(Json(json!({ "campaigns": items })))
 }
@@ -220,4 +223,66 @@ pub async fn resume(
             "Only a paused campaign can be resumed.".into(),
         ))
     }
+}
+
+/// One campaign with its message and who it went to.
+pub async fn detail(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::View).await?;
+    let db = |e: sqlx::Error| ApiError::from(jinz_db::DbError::from(e));
+    let r = sqlx::query("select c.id, c.name, c.status, c.content, c.estimate_paise, c.spent_paise, c.created_at, c.wa_account_ids[1] as account_id, a.display_name as account_name, a.status as account_status
+                         from campaigns c left join wa_accounts a on a.id = c.wa_account_ids[1] where c.id = $1 and c.org_id = $2")
+        .bind(id).bind(org).fetch_optional(&s.db.pool).await.map_err(db)?.ok_or(ApiError::NotFound)?;
+    let content: Value = r.get("content");
+    let rows = sqlx::query("select ct.id, ct.name, ct.phone_e164, r.status, r.last_error, r.updated_at from campaign_recipients r join contacts ct on ct.id = r.contact_id
+                            where r.campaign_id = $1 order by case r.status when 'failed' then 0 when 'pending' then 1 else 2 end, r.updated_at desc limit 300")
+        .bind(id).fetch_all(&s.db.pool).await.map_err(db)?;
+    let recipients: Vec<Value> = rows.iter().map(|x| json!({
+        "contact_id": x.get::<Uuid, _>("id"), "name": x.get::<Option<String>, _>("name"), "phone": x.get::<String, _>("phone_e164"),
+        "status": x.get::<String, _>("status"), "error": x.get::<Option<String>, _>("last_error"), "at": x.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"),
+    })).collect();
+    Ok(Json(json!({
+        "campaign": {
+            "id": r.get::<Uuid, _>("id"), "name": r.get::<String, _>("name"), "status": r.get::<String, _>("status"),
+            "body": content["body"], "tag": content["tag"], "estimate_paise": r.get::<i64, _>("estimate_paise"), "spent_paise": r.get::<i64, _>("spent_paise"),
+            "created_at": r.get::<chrono::DateTime<chrono::Utc>, _>("created_at"), "account_id": r.get::<Option<Uuid>, _>("account_id"),
+            "account_name": r.get::<Option<String>, _>("account_name"), "account_status": r.get::<Option<String>, _>("account_status"),
+        },
+        "recipients": recipients,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct EditCampaign {
+    name: String,
+    body: String,
+    tag: Option<String>,
+}
+
+/// Only drafts can be edited. A campaign that has started keeps the message it was started with.
+pub async fn update(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+    Json(b): Json<EditCampaign>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::ManageMarketing).await?;
+    if b.name.trim().is_empty() || b.body.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "Give the campaign a name and a message.".into(),
+        ));
+    }
+    let tag = b.tag.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let n = sqlx::query("update campaigns set name = $3, content = $4 where id = $1 and org_id = $2 and status = 'draft'")
+        .bind(id).bind(org).bind(b.name.trim()).bind(json!({ "body": b.body, "tag": tag }))
+        .execute(&s.db.pool).await.map_err(jinz_db::DbError::from)?.rows_affected();
+    if n == 0 {
+        return Err(ApiError::BadRequest(
+            "Only a draft can be edited. This campaign has already started.".into(),
+        ));
+    }
+    Ok(Json(json!({ "ok": true })))
 }

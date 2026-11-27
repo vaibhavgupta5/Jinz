@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, q, setCurrentOrg, type Me } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
+import { cn } from "@/lib/utils";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 
 export const Route = createFileRoute("/_app")({
@@ -75,7 +76,7 @@ function AppLayout() {
             </DropdownMenu>
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 outline-none md:px-8 md:py-8">
+        <main id="main" tabIndex={-1} className={cn("mx-auto w-full flex-1 px-4 py-6 outline-none md:px-8 md:py-8", path.startsWith("/inbox") ? "max-w-none" : "max-w-[1200px]")}>
           <Outlet />
         </main>
       </SidebarInset>

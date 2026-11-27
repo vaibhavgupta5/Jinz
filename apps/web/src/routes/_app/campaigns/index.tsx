@@ -4,7 +4,8 @@ import { Megaphone, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
 import { PageHeader } from "@/components/app/page-header";
-import { StatusBadge, type Tone } from "@/components/app/status-badge";
+import { StatusBadge } from "@/components/app/status-badge";
+import { campaignStatus } from "@/lib/campaign";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, orgPath, type CampaignRow } from "@/lib/api";
@@ -55,8 +56,8 @@ function CampaignsPage() {
               const total = c.sent + c.failed + c.pending;
               return (
                 <TableRow key={c.id}>
-                  <TableCell className="font-medium">{c.name}</TableCell>
-                  <TableCell><StatusBadge {...statusTone(c.status)} /></TableCell>
+                  <TableCell className="font-medium"><Link to="/campaigns/$id" params={{ id: c.id }} className="hover:underline underline-offset-4">{c.name}</Link></TableCell>
+                  <TableCell><StatusBadge {...campaignStatus(c)} /></TableCell>
                   <TableCell>
                     {total > 0 ? (
                       <div className="flex items-center gap-3">
@@ -87,15 +88,4 @@ function CampaignsPage() {
       )}
     </>
   );
-}
-
-function statusTone(status: string): { tone: Tone; label: string } {
-  switch (status) {
-    case "running": return { tone: "success", label: "Sending" };
-    case "completed": return { tone: "neutral", label: "Finished" };
-    case "paused": return { tone: "warning", label: "Paused" };
-    case "stopped": return { tone: "warning", label: "Stopped" };
-    case "failed": return { tone: "danger", label: "Failed" };
-    default: return { tone: "info", label: "Draft" };
-  }
 }

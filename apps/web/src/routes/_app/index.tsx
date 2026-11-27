@@ -3,15 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { SetupChecklist, type SetupStep } from "@/components/app/setup-checklist";
-import { StatusBadge, type Tone } from "@/components/app/status-badge";
+import { StatusBadge } from "@/components/app/status-badge";
+import { campaignStatus } from "@/lib/campaign";
 import { Button } from "@/components/ui/button";
 import { api, orgPath, q, timeAgo, type CampaignRow, type Conversation } from "@/lib/api";
 import { formatNumber, formatPaise } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/")({ component: Home });
-
-const campaignTone = (s: string): { tone: Tone; label: string } =>
-  ({ running: { tone: "success", label: "Sending" }, completed: { tone: "neutral", label: "Finished" }, paused: { tone: "warning", label: "Paused" }, stopped: { tone: "warning", label: "Stopped" }, failed: { tone: "danger", label: "Failed" } } as Record<string, { tone: Tone; label: string }>)[s] ?? { tone: "info", label: "Draft" };
 
 function Home() {
   const report = useQuery(q.report());
@@ -96,7 +94,7 @@ function Home() {
                     <p className="truncate text-sm font-medium">{c.name}</p>
                     <p className="tabular text-xs text-muted-foreground">{formatNumber(c.sent)} sent · {formatNumber(c.failed)} failed{c.pending > 0 ? ` · ${formatNumber(c.pending)} waiting` : ""}</p>
                   </div>
-                  <StatusBadge {...campaignTone(c.status)} />
+                  <StatusBadge {...campaignStatus(c)} />
                 </li>
               ))}
             </ul>

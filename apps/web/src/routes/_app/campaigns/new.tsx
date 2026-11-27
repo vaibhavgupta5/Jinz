@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
@@ -28,6 +28,7 @@ function preview(body: string): string {
 
 function NewCampaign() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [tag, setTag] = useState<string | null>(null);
@@ -58,7 +59,11 @@ function NewCampaign() {
       if (start) await api(orgPath(`/campaigns/${c.id}/launch`), { method: "POST" });
       return start;
     },
-    onSuccess: (started) => { toast.success(started ? "Campaign started" : "Saved as draft"); navigate({ to: "/campaigns" }); },
+    onSuccess: async (started) => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ["campaigns"] }), qc.invalidateQueries({ queryKey: ["credits"] })]);
+      toast.success(started ? "Campaign started" : "Saved as draft");
+      navigate({ to: "/campaigns" });
+    },
     onError: (e) => toast.error((e as Error).message),
   });
 

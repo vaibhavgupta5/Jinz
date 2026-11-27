@@ -64,6 +64,8 @@ export type CampaignRow = {
   failed: number;
   pending: number;
   skipped: number;
+  account_name: string | null;
+  account_status: string | null;
 };
 
 export type Conversation = {
@@ -76,6 +78,9 @@ export type Conversation = {
   last_message_at: string | null;
   preview: string | null;
   wa_consent: "unknown" | "opted_in" | "opted_out";
+  account_name: string | null;
+  contact_source: string | null;
+  tags: string[];
 };
 export type Message = { id: string; direction: "in" | "out"; body: string | null; status: string; sent_by: string; created_at: string };
 export type WaAccount = { id: string; display_name: string | null; phone_e164: string | null; status: string; speed_preset: "safe" | "normal" | "fast"; daily_cap: number; health_score: number };
@@ -109,3 +114,16 @@ export function timeAgo(iso: string | null): string {
 export type Agent = { id: string; name: string; language: "hi" | "en" | "hinglish"; greeting: string; instructions: string; knowledge: string; provider: string; model: string | null; voice_id: string | null; version: number; has_key: boolean };
 export type CallRow = { id: string; direction: string; from: string | null; to: string | null; handled_by: string | null; status: string; duration_sec: number | null; summary: string | null; outcome: string | null; cost_paise: number; created_at: string };
 export type Member = { user_id: string; email: string | null; role: string; status: string };
+
+export type ContactDetail = {
+  contact: { id: string; name: string | null; phone_e164: string; email: string | null; tags: string[]; fields: Record<string, string>; wa_consent: Contact["wa_consent"]; source: string | null; created_at: string };
+  conversations: { id: string; account: string }[];
+  messages: { direction: "in" | "out"; body: string | null; status: string; sent_by: string; campaign: string | null; at: string }[];
+  campaigns: { id: string; name: string; status: string; error: string | null }[];
+};
+export type CampaignDetail = {
+  campaign: { id: string; name: string; status: string; body: string; tag: string | null; estimate_paise: number; spent_paise: number; created_at: string; account_id: string | null; account_name: string | null; account_status: string | null };
+  recipients: { contact_id: string; name: string | null; phone: string; status: string; error: string | null; at: string }[];
+};
+
+export const sourceLabel = (s: string | null): string => (s === "csv" ? "Uploaded file" : s === "whatsapp" ? "Messaged you first" : s === "paste" ? "Pasted list" : "Added by hand");

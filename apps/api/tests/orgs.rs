@@ -1421,3 +1421,135 @@ async fn admin_logs_in_with_the_env_password_and_adjusts_credits() {
         400
     );
 }
+
+#[tokio::test]
+async fn detail_and_edit_for_contacts_campaigns_and_automations() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    // Header notes such as "(required)" are ignored, so the downloadable sample file imports as is.
+    let csv = "Phone (required),Name (optional),Email (optional),Tags (optional, use ; between tags),City\n98765 43210,Asha,asha@x.com,vip;lead,Pune\n";
+    let (s, r) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/contacts/import"),
+            Some(&tok),
+            Some(json!({"csv": csv})),
+        )
+        .await;
+    assert_eq!((s, r["created"].as_i64()), (200, Some(1)), "{r}");
+    let (_, list) = h
+        .call("GET", &format!("/orgs/{org}/contacts"), Some(&tok), None)
+        .await;
+    let c = &list["contacts"][0];
+    assert_eq!(
+        (c["name"].as_str(), c["fields"]["city"].as_str()),
+        (Some("Asha"), Some("Pune"))
+    );
+    let cid = c["id"].as_str().unwrap();
+
+    // Edit a contact, then read the full detail.
+    let (s, _) = h.call("PATCH", &format!("/orgs/{org}/contacts/{cid}"), Some(&tok), Some(json!({"name": " Asha V ", "email": "a@x.com", "tags": ["vip", " vip ", "diwali", ""]}))).await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        h.call(
+            "PATCH",
+            &format!("/orgs/{org}/contacts/{cid}"),
+            Some(&tok),
+            Some(json!({"email": "nope"}))
+        )
+        .await
+        .0,
+        400
+    );
+    let (s, d) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/contacts/{cid}"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        (
+            d["contact"]["name"].as_str(),
+            d["contact"]["tags"].as_array().unwrap().len()
+        ),
+        (Some("Asha V"), 2)
+    );
+
+    // Campaign: detail, edit while draft, no edit after start.
+    let (_, c1) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/campaigns"),
+            Some(&tok),
+            Some(json!({"name": "Old", "body": "hi", "wa_account_id": acct})),
+        )
+        .await;
+    let camp = c1["id"].as_str().unwrap();
+    let uri = format!("/orgs/{org}/campaigns/{camp}");
+    assert_eq!(
+        h.call(
+            "PUT",
+            &uri,
+            Some(&tok),
+            Some(json!({"name": "New name", "body": "hello {name}", "tag": "vip"}))
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, det) = h.call("GET", &uri, Some(&tok), None).await;
+    assert_eq!(
+        (
+            det["campaign"]["name"].as_str(),
+            det["campaign"]["body"].as_str(),
+            det["campaign"]["tag"].as_str()
+        ),
+        (Some("New name"), Some("hello {name}"), Some("vip"))
+    );
+    Db::from_pool(h.pool.clone())
+        .topup(org_id, 1_000, "p")
+        .await
+        .unwrap();
+    h.call("POST", &format!("{uri}/launch"), Some(&tok), None)
+        .await;
+    assert_eq!(
+        h.call(
+            "PUT",
+            &uri,
+            Some(&tok),
+            Some(json!({"name": "x", "body": "y"}))
+        )
+        .await
+        .0,
+        400,
+        "started campaigns are locked"
+    );
+    let (_, det) = h.call("GET", &uri, Some(&tok), None).await;
+    assert_eq!(det["recipients"].as_array().unwrap().len(), 1);
+
+    // Automation: edit and read back.
+    let (_, a) = h.call("POST", &format!("/orgs/{org}/automations"), Some(&tok), Some(json!({"name": "A", "trigger": {"type": "new_contact"}, "steps": [{"type": "send", "body": "hi"}]}))).await;
+    let au = format!("/orgs/{org}/automations/{}", a["id"].as_str().unwrap());
+    assert_eq!(h.call("PUT", &au, Some(&tok), Some(json!({"name": "A2", "trigger": {"type": "keyword", "words": ["price"]}, "steps": [{"type": "wait", "minutes": 5}]}))).await.0, 200);
+    assert_eq!(
+        h.call(
+            "PUT",
+            &au,
+            Some(&tok),
+            Some(json!({"name": "A3", "trigger": {"type": "keyword", "words": []}, "steps": []}))
+        )
+        .await
+        .0,
+        400
+    );
+    let (_, g) = h.call("GET", &au, Some(&tok), None).await;
+    assert_eq!(
+        (g["name"].as_str(), g["trigger"]["words"][0].as_str()),
+        (Some("A2"), Some("price"))
+    );
+}

@@ -7,7 +7,7 @@ import { routeTree } from "./routeTree.gen";
 import "./styles/globals.css";
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true } },
+  defaultOptions: { queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true } },
 });
 
 const router = createRouter({ routeTree, defaultPreload: "intent" });

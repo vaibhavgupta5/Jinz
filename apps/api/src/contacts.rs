@@ -25,8 +25,14 @@ pub struct ImportBody {
     tag: Option<String>,
 }
 
+/// "Phone (required)", "tags (optional, use ; between tags)" and "phone*" all mean the plain column name.
+fn clean_header(h: &str) -> String {
+    let base = h.split('(').next().unwrap_or(h);
+    base.trim().trim_end_matches('*').trim().to_lowercase()
+}
+
 fn header_kind(h: &str) -> &'static str {
-    match h.trim().to_lowercase().as_str() {
+    match clean_header(h).as_str() {
         "name" | "full name" | "full_name" => "name",
         "phone" | "mobile" | "phone number" | "phone_number" | "number" | "whatsapp" => "phone",
         "email" | "email id" | "e-mail" => "email",
@@ -206,4 +212,89 @@ pub async fn balance(
 ) -> Result<Json<Value>, ApiError> {
     s.authorize(org, c.sub, Permission::View).await?;
     Ok(Json(json!(s.db.balance(org).await?)))
+}
+
+#[derive(Deserialize)]
+pub struct Edit {
+    name: Option<String>,
+    email: Option<String>,
+    tags: Option<Vec<String>>,
+}
+
+pub async fn update(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+    Json(b): Json<Edit>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::Work).await?;
+    let clean = |o: &Option<String>| {
+        o.as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(String::from)
+    };
+    let (name, email) = (clean(&b.name), clean(&b.email));
+    if name.as_deref().is_some_and(|n| n.chars().count() > 120) {
+        return Err(ApiError::BadRequest("That name is too long.".into()));
+    }
+    if email
+        .as_deref()
+        .is_some_and(|e| !e.contains('@') || e.len() > 200)
+    {
+        return Err(ApiError::BadRequest(
+            "That email does not look right.".into(),
+        ));
+    }
+    let mut tags: Vec<String> = Vec::new();
+    for t in b.tags.unwrap_or_default() {
+        let t = t.trim().to_string();
+        if !t.is_empty() && t.chars().count() <= 40 && !tags.contains(&t) {
+            tags.push(t);
+        }
+    }
+    if tags.len() > 20 {
+        return Err(ApiError::BadRequest("Use up to 20 tags.".into()));
+    }
+    let n = sqlx::query("update contacts set name = $3, email = $4, tags = $5, updated_at = now() where id = $1 and org_id = $2")
+        .bind(id).bind(org).bind(name).bind(email).bind(&tags)
+        .execute(&s.db.pool).await.map_err(jinz_db::DbError::from)?.rows_affected();
+    if n == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Everything about one person: details, chats, messages, notes and campaigns they were part of.
+pub async fn detail(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, ApiError> {
+    use sqlx::Row;
+    s.authorize(org, c.sub, Permission::View).await?;
+    let db = |e: sqlx::Error| ApiError::from(jinz_db::DbError::from(e));
+    let r = sqlx::query("select id, name, phone_e164, email, tags, fields, wa_consent, call_consent, source, created_at from contacts where id = $1 and org_id = $2")
+        .bind(id).bind(org).fetch_optional(&s.db.pool).await.map_err(db)?.ok_or(ApiError::NotFound)?;
+    let contact = json!({
+        "id": r.get::<Uuid, _>("id"), "name": r.get::<Option<String>, _>("name"), "phone_e164": r.get::<String, _>("phone_e164"),
+        "email": r.get::<Option<String>, _>("email"), "tags": r.get::<Vec<String>, _>("tags"), "fields": r.get::<Value, _>("fields"),
+        "wa_consent": r.get::<String, _>("wa_consent"), "source": r.get::<Option<String>, _>("source"),
+        "created_at": r.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
+    });
+    let conv = sqlx::query("select cv.id, coalesce(a.display_name, 'WhatsApp') as account from conversations cv join wa_accounts a on a.id = cv.wa_account_id where cv.contact_id = $1 and cv.org_id = $2")
+        .bind(id).bind(org).fetch_all(&s.db.pool).await.map_err(db)?;
+    let conversations: Vec<Value> = conv
+        .iter()
+        .map(|x| json!({ "id": x.get::<Uuid, _>("id"), "account": x.get::<String, _>("account") }))
+        .collect();
+    let msgs = sqlx::query("select m.direction, m.body, m.status, m.sent_by, m.created_at, ca.name as campaign from messages m join conversations cv on cv.id = m.conversation_id left join campaigns ca on ca.id = m.campaign_id where cv.contact_id = $1 and m.org_id = $2 order by m.created_at desc limit 30")
+        .bind(id).bind(org).fetch_all(&s.db.pool).await.map_err(db)?;
+    let messages: Vec<Value> = msgs.iter().map(|x| json!({ "direction": x.get::<String, _>("direction"), "body": x.get::<Option<String>, _>("body"), "status": x.get::<String, _>("status"), "sent_by": x.get::<String, _>("sent_by"), "campaign": x.get::<Option<String>, _>("campaign"), "at": x.get::<chrono::DateTime<chrono::Utc>, _>("created_at") })).collect();
+    let camps = sqlx::query("select ca.id, ca.name, r.status, r.last_error from campaign_recipients r join campaigns ca on ca.id = r.campaign_id where r.contact_id = $1 and r.org_id = $2 order by r.updated_at desc limit 20")
+        .bind(id).bind(org).fetch_all(&s.db.pool).await.map_err(db)?;
+    let campaigns: Vec<Value> = camps.iter().map(|x| json!({ "id": x.get::<Uuid, _>("id"), "name": x.get::<String, _>("name"), "status": x.get::<String, _>("status"), "error": x.get::<Option<String>, _>("last_error") })).collect();
+    Ok(Json(
+        json!({ "contact": contact, "conversations": conversations, "messages": messages, "campaigns": campaigns }),
+    ))
 }

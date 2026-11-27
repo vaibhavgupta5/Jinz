@@ -22,8 +22,10 @@ import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppLibraryRouteImport } from './routes/_app/library'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppAutomationsIndexRouteImport } from './routes/_app/automations/index'
+import { Route as AppAutomationsIdRouteImport } from './routes/_app/automations/$id'
 import { Route as AppAutomationsNewRouteImport } from './routes/_app/automations/new'
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
+import { Route as AppCampaignsIdRouteImport } from './routes/_app/campaigns/$id'
 import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsBillingRouteImport } from './routes/_app/settings/billing'
@@ -92,6 +94,11 @@ const AppAutomationsIndexRoute = AppAutomationsIndexRouteImport.update({
   path: '/automations/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAutomationsIdRoute = AppAutomationsIdRouteImport.update({
+  id: '/automations/$id',
+  path: '/automations/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAutomationsNewRoute = AppAutomationsNewRouteImport.update({
   id: '/automations/new',
   path: '/automations/new',
@@ -100,6 +107,11 @@ const AppAutomationsNewRoute = AppAutomationsNewRouteImport.update({
 const AppCampaignsIndexRoute = AppCampaignsIndexRouteImport.update({
   id: '/campaigns/',
   path: '/campaigns/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCampaignsIdRoute = AppCampaignsIdRouteImport.update({
+  id: '/campaigns/$id',
+  path: '/campaigns/$id',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCampaignsNewRoute = AppCampaignsNewRouteImport.update({
@@ -130,7 +142,9 @@ export interface FileRoutesByFullPath {
   '/inbox': typeof AppInboxRoute
   '/library': typeof AppLibraryRoute
   '/reports': typeof AppReportsRoute
+  '/automations/$id': typeof AppAutomationsIdRoute
   '/automations/new': typeof AppAutomationsNewRoute
+  '/campaigns/$id': typeof AppCampaignsIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/settings/billing': typeof AppSettingsBillingRoute
   '/automations/': typeof AppAutomationsIndexRoute
@@ -149,7 +163,9 @@ export interface FileRoutesByTo {
   '/library': typeof AppLibraryRoute
   '/reports': typeof AppReportsRoute
   '/': typeof AppIndexRoute
+  '/automations/$id': typeof AppAutomationsIdRoute
   '/automations/new': typeof AppAutomationsNewRoute
+  '/campaigns/$id': typeof AppCampaignsIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/settings/billing': typeof AppSettingsBillingRoute
   '/automations': typeof AppAutomationsIndexRoute
@@ -170,7 +186,9 @@ export interface FileRoutesById {
   '/_app/library': typeof AppLibraryRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/automations/$id': typeof AppAutomationsIdRoute
   '/_app/automations/new': typeof AppAutomationsNewRoute
+  '/_app/campaigns/$id': typeof AppCampaignsIdRoute
   '/_app/campaigns/new': typeof AppCampaignsNewRoute
   '/_app/settings/billing': typeof AppSettingsBillingRoute
   '/_app/automations/': typeof AppAutomationsIndexRoute
@@ -191,7 +209,9 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/library'
     | '/reports'
+    | '/automations/$id'
     | '/automations/new'
+    | '/campaigns/$id'
     | '/campaigns/new'
     | '/settings/billing'
     | '/automations/'
@@ -210,7 +230,9 @@ export interface FileRouteTypes {
     | '/library'
     | '/reports'
     | '/'
+    | '/automations/$id'
     | '/automations/new'
+    | '/campaigns/$id'
     | '/campaigns/new'
     | '/settings/billing'
     | '/automations'
@@ -230,7 +252,9 @@ export interface FileRouteTypes {
     | '/_app/library'
     | '/_app/reports'
     | '/_app/'
+    | '/_app/automations/$id'
     | '/_app/automations/new'
+    | '/_app/campaigns/$id'
     | '/_app/campaigns/new'
     | '/_app/settings/billing'
     | '/_app/automations/'
@@ -339,6 +363,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAutomationsIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/automations/$id': {
+      id: '/_app/automations/$id'
+      path: '/automations/$id'
+      fullPath: '/automations/$id'
+      preLoaderRoute: typeof AppAutomationsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/automations/new': {
       id: '/_app/automations/new'
       path: '/automations/new'
@@ -351,6 +382,13 @@ declare module '@tanstack/react-router' {
       path: '/campaigns'
       fullPath: '/campaigns/'
       preLoaderRoute: typeof AppCampaignsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/campaigns/$id': {
+      id: '/_app/campaigns/$id'
+      path: '/campaigns/$id'
+      fullPath: '/campaigns/$id'
+      preLoaderRoute: typeof AppCampaignsIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/campaigns/new': {
@@ -385,7 +423,9 @@ interface AppRouteChildren {
   AppLibraryRoute: typeof AppLibraryRoute
   AppReportsRoute: typeof AppReportsRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppAutomationsIdRoute: typeof AppAutomationsIdRoute
   AppAutomationsNewRoute: typeof AppAutomationsNewRoute
+  AppCampaignsIdRoute: typeof AppCampaignsIdRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
   AppSettingsBillingRoute: typeof AppSettingsBillingRoute
   AppAutomationsIndexRoute: typeof AppAutomationsIndexRoute
@@ -401,7 +441,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppLibraryRoute: AppLibraryRoute,
   AppReportsRoute: AppReportsRoute,
   AppIndexRoute: AppIndexRoute,
+  AppAutomationsIdRoute: AppAutomationsIdRoute,
   AppAutomationsNewRoute: AppAutomationsNewRoute,
+  AppCampaignsIdRoute: AppCampaignsIdRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,
   AppSettingsBillingRoute: AppSettingsBillingRoute,
   AppAutomationsIndexRoute: AppAutomationsIndexRoute,

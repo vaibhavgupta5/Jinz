@@ -221,6 +221,41 @@ pub async fn list(
     Ok(Json(json!({ "automations": items })))
 }
 
+pub async fn get(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::View).await?;
+    let r = sqlx::query("select a.id, a.name, a.status, a.trigger, a.steps, (select count(*) from automation_runs x where x.automation_id = a.id) as runs,
+            (select count(*) from automation_runs x where x.automation_id = a.id and x.status = 'running') as active
+         from automations a where a.id = $1 and a.org_id = $2")
+        .bind(id).bind(org).fetch_optional(&s.db.pool).await.map_err(DbError::from)?.ok_or(ApiError::NotFound)?;
+    Ok(Json(
+        json!({ "id": r.get::<Uuid, _>("id"), "name": r.get::<String, _>("name"), "status": r.get::<String, _>("status"),
+        "trigger": r.get::<Value, _>("trigger"), "steps": r.get::<Value, _>("steps"), "runs": r.get::<i64, _>("runs"), "active": r.get::<i64, _>("active") }),
+    ))
+}
+
+pub async fn update(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+    Json(b): Json<Upsert>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::ManageMarketing).await?;
+    if b.name.trim().is_empty() {
+        return Err(ApiError::BadRequest("Give the automation a name.".into()));
+    }
+    validate(&b.trigger, &b.steps).map_err(ApiError::BadRequest)?;
+    let n = sqlx::query("update automations set name = $3, trigger = $4, steps = $5, version = version + 1 where id = $1 and org_id = $2")
+        .bind(id).bind(org).bind(b.name.trim()).bind(&b.trigger).bind(&b.steps).execute(&s.db.pool).await.map_err(DbError::from)?.rows_affected();
+    if n == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
 #[derive(Deserialize)]
 pub struct SetStatus {
     status: String,

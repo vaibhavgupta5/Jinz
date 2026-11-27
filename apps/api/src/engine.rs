@@ -216,7 +216,12 @@ pub async fn run(
         tx.commit().await?;
         if status == "sent" {
             res.sent += 1;
-            if let Pacing::Human(_) = pacing {
+            let remaining: i64 = sqlx::query_scalar("select count(*) from campaign_recipients where campaign_id = $1 and status = 'pending'")
+                .bind(campaign)
+                .fetch_one(&db.pool)
+                .await?;
+            // Only wait between messages. After the last one the campaign should finish at once.
+            if remaining > 0 && matches!(pacing, Pacing::Human(_)) {
                 tokio::time::sleep(next_delay(speed, res.sent, &mut rng)).await;
             }
         } else {

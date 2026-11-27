@@ -48,9 +48,10 @@ function AutomationsPage() {
           {rows.map((a) => (
             <li key={a.id} className="flex items-center gap-4 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{a.name}</p>
+                <Link to="/automations/$id" params={{ id: a.id }} className="text-sm font-medium underline-offset-4 hover:underline">{a.name}</Link>
                 <p className="truncate text-sm text-muted-foreground">{describe(a)}</p>
               </div>
+              <Button asChild variant="outline" size="sm"><Link to="/automations/$id" params={{ id: a.id }}>Edit</Link></Button>
               <span className="tabular hidden text-sm text-muted-foreground sm:inline">{a.runs} {a.runs === 1 ? "run" : "runs"}</span>
               <Switch checked={a.status === "on"} onCheckedChange={(on) => toggle.mutate({ id: a.id, on })} aria-label={`${a.name} is ${a.status === "on" ? "on" : "off"}`} />
               <Button variant="ghost" size="icon" aria-label={`Delete ${a.name}`} onClick={() => confirm(`Delete "${a.name}"?`) && del.mutate(a.id)}><Trash2 /></Button>

@@ -41,7 +41,9 @@ pub fn app(state: AppState) -> Router {
         .route("/orgs/{org_id}/contacts/import", post(contacts::import))
         .route(
             "/orgs/{org_id}/contacts/{contact_id}",
-            delete(contacts::delete),
+            get(contacts::detail)
+                .patch(contacts::update)
+                .delete(contacts::delete),
         )
         .route(
             "/orgs/{org_id}/contacts/{contact_id}/consent",
@@ -51,6 +53,10 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/orgs/{org_id}/campaigns",
             get(campaigns::list).post(campaigns::create),
+        )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}",
+            get(campaigns::detail).put(campaigns::update),
         )
         .route(
             "/orgs/{org_id}/campaigns/{id}/estimate",
@@ -84,7 +90,10 @@ pub fn app(state: AppState) -> Router {
         )
         .route(
             "/orgs/{org_id}/automations/{id}",
-            patch(automation::set_status).delete(automation::delete),
+            get(automation::get)
+                .put(automation::update)
+                .patch(automation::set_status)
+                .delete(automation::delete),
         )
         .route(
             "/orgs/{org_id}/wa-accounts",

@@ -15,7 +15,7 @@ const contacts = [
 ].map(([name, phone, tags, wa], i) => ({ id: `c${i}`, name, phone_e164: phone, email: null, tags, wa_consent: wa }));
 
 const conversations = [
-  { id: "v1", contact_id: "c0", contact_name: "Asha Verma", phone_e164: "+919810012345", status: "open", unread_count: 2, last_message_at: iso(3), preview: "What is the price for the annual plan?", wa_consent: "opted_in" },
+  { id: "v1", contact_id: "c0", contact_name: "Asha Verma", phone_e164: "+919810012345", status: "open", unread_count: 2, last_message_at: iso(3), preview: "What is the price for the annual plan?", wa_consent: "opted_in", account_name: "Sales", contact_source: "csv", tags: ["Diwali", "vip"] },
   { id: "v2", contact_id: "c1", contact_name: "Rohit Mehta", phone_e164: "+919820023456", status: "open", unread_count: 0, last_message_at: iso(47), preview: "Thanks, I will check and let you know", wa_consent: "opted_in" },
   { id: "v3", contact_id: "c3", contact_name: "Imran Qureshi", phone_e164: "+919840045678", status: "open", unread_count: 1, last_message_at: iso(190), preview: "Can you call me tomorrow morning?", wa_consent: "opted_in" },
   { id: "v4", contact_id: "c5", contact_name: null, phone_e164: "+919860067890", status: "open", unread_count: 0, last_message_at: iso(60 * 26), preview: "Hello", wa_consent: "opted_in" },
@@ -26,10 +26,10 @@ const messages = [
   { id: "m3", direction: "in", body: "Also, is there a free trial?", status: "delivered", sent_by: "user", created_at: iso(3) },
 ];
 const campaigns = [
-  { id: "k1", name: "Diwali offer", status: "running", estimate_paise: 4800, spent_paise: 2100, sent: 210, failed: 6, pending: 264, skipped: 12 },
-  { id: "k2", name: "Webinar reminder", status: "completed", estimate_paise: 3200, spent_paise: 3090, sent: 309, failed: 11, pending: 0, skipped: 4 },
-  { id: "k3", name: "Feedback request", status: "paused", estimate_paise: 1500, spent_paise: 400, sent: 40, failed: 1, pending: 109, skipped: 0 },
-  { id: "k4", name: "New year greetings", status: "draft", estimate_paise: 6000, spent_paise: 0, sent: 0, failed: 0, pending: 0, skipped: 0 },
+  { id: "k1", name: "Diwali offer", status: "running", estimate_paise: 4800, spent_paise: 2100, sent: 210, failed: 6, pending: 264, skipped: 12, account_name: "Sales", account_status: "connected" },
+  { id: "k2", name: "Webinar reminder", status: "completed", estimate_paise: 3200, spent_paise: 3090, sent: 309, failed: 11, pending: 0, skipped: 4, account_name: "Sales", account_status: "connected" },
+  { id: "k3", name: "Feedback request", status: "paused", estimate_paise: 1500, spent_paise: 400, sent: 40, failed: 1, pending: 109, skipped: 0, account_name: "Sales", account_status: "connected" },
+  { id: "k4", name: "New year greetings", status: "draft", estimate_paise: 6000, spent_paise: 0, sent: 0, failed: 0, pending: 0, skipped: 0, account_name: "Sales", account_status: "connected" },
 ];
 
 const routes: [RegExp, (m: RegExpMatchArray) => unknown][] = [
@@ -44,6 +44,24 @@ const routes: [RegExp, (m: RegExpMatchArray) => unknown][] = [
   [/\/conversations\/[^/]+\/messages$/, () => ({ messages })],
   [/\/contacts\/[^/]+\/notes$/, () => ({ notes: [{ id: "n1", body: "Interested in the annual plan. Follow up Friday.", created_at: iso(90) }] })],
   [/\/conversations(\?|$)/, () => ({ conversations })],
+  [/\/contacts\/c\d$/, () => ({
+    contact: { id: "c0", name: "Asha Verma", phone_e164: "+919810012345", email: "asha@example.com", tags: ["Diwali", "vip"], fields: { city: "Pune" }, wa_consent: "opted_in", source: "csv", created_at: iso(60 * 24 * 3) },
+    conversations: [{ id: "v1", account: "Sales" }],
+    messages: [
+      { direction: "in", body: "Also, is there a free trial?", status: "delivered", sent_by: "user", campaign: null, at: iso(3) },
+      { direction: "out", body: "Hi Asha, our Diwali offer is live: 20% off all plans till Sunday.", status: "read", sent_by: "campaign", campaign: "Diwali offer", at: iso(300) },
+    ],
+    campaigns: [{ id: "k1", name: "Diwali offer", status: "sent", error: null }],
+  })],
+  [/\/campaigns\/k\d$/, () => ({
+    campaign: { id: "k1", name: "Diwali offer", status: "running", body: "Hi {name:there}, Diwali offer: 20% off till Sunday.", tag: "Diwali", estimate_paise: 4800, spent_paise: 2100, created_at: iso(200), account_id: "a1", account_name: "Sales", account_status: "connected" },
+    recipients: [
+      { contact_id: "c0", name: "Asha Verma", phone: "+919810012345", status: "sent", error: null, at: iso(10) },
+      { contact_id: "c1", name: "Rohit Mehta", phone: "+919820023456", status: "failed", error: "Not on WhatsApp", at: iso(8) },
+      { contact_id: "c3", name: "Imran Qureshi", phone: "+919840045678", status: "pending", error: null, at: iso(200) },
+    ],
+  })],
+  [/\/automations\/t\d$/, () => ({ id: "t1", name: "Price reply", status: "on", trigger: { type: "keyword", words: ["price", "rate"] }, steps: [{ type: "send", body: "Plans start at ₹499" }, { type: "wait", minutes: 1440 }, { type: "send", body: "Still interested?" }], runs: 42, active: 3 })],
   [/\/contacts(\?|$)/, () => ({ contacts, next: null })],
   [/\/campaigns$/, () => ({ campaigns })],
   [/\/automations$/, () => ({ automations: [

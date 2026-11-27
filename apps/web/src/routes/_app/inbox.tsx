@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, orgPath, q, timeAgo, type Conversation, type Message } from "@/lib/api";
+import { api, orgPath, q, sourceLabel, timeAgo, type Conversation, type Message } from "@/lib/api";
 import { formatIST, maskPhone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -78,6 +78,7 @@ function InboxPage() {
                         </span>
                       ) : null}
                     </span>
+                    <span className="mt-1 block truncate text-xs text-muted-foreground">{c.account_name ?? "WhatsApp"} · {sourceLabel(c.contact_source)}</span>
                   </span>
                 </button>
               </li>
@@ -159,7 +160,7 @@ function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
             <div className={cn("max-w-[75%] rounded-lg px-3 py-2 text-sm", m.direction === "out" ? "bg-brand/15" : "border bg-background")}>
               <p className="whitespace-pre-wrap break-words">{m.body}</p>
               <p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                {m.sent_by === "campaign" ? "Campaign · " : m.sent_by === "automation" ? "Automation · " : ""}
+                {m.direction === "out" ? (m.sent_by === "campaign" ? "Campaign · " : m.sent_by === "automation" ? "Automation · " : "Your team · ") : ""}
                 <span className="tabular">{formatIST(m.created_at)}</span>
                 {m.direction === "out" ? <Tick status={m.status} /> : null}
               </p>
@@ -227,6 +228,11 @@ function Details({ conv }: { conv: Conversation }) {
         </div>
         <StatusBadge {...consent[conv.wa_consent]} />
       </div>
+      <dl className="divide-y border-b text-sm">
+        <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted-foreground">Chatting on</dt><dd className="text-right font-medium">{conv.account_name ?? "WhatsApp"}</dd></div>
+        <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted-foreground">Came from</dt><dd className="text-right font-medium">{sourceLabel(conv.contact_source)}</dd></div>
+        <div className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-muted-foreground">Tags</dt><dd className="text-right">{conv.tags.length ? conv.tags.join(", ") : "—"}</dd></div>
+      </dl>
       <div className="flex flex-1 flex-col gap-3 p-4">
         <h3 className="text-sm font-semibold">Private notes</h3>
         <p className="-mt-2 text-xs text-muted-foreground">Only your team sees these.</p>

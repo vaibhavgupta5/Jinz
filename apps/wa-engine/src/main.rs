@@ -62,9 +62,10 @@ fn session_file(ctx: &Ctx, id: Uuid) -> PathBuf {
 
 #[tokio::main]
 async fn main() {
+    // The WhatsApp library logs every history sync at info level, so it is kept at warn unless ENGINE_LOG says otherwise.
     tracing_subscriber::fmt()
         .with_env_filter(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,whatsapp_rust=warn".into()),
+            std::env::var("ENGINE_LOG").unwrap_or_else(|_| "info,whatsapp_rust=warn".into()),
         )
         .init();
     let url = std::env::var("DATABASE_URL").expect("missing DATABASE_URL");

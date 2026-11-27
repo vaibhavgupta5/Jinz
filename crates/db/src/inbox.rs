@@ -16,6 +16,9 @@ pub struct ConversationRow {
     pub last_message_at: Option<DateTime<Utc>>,
     pub preview: Option<String>,
     pub wa_consent: String,
+    pub account_name: Option<String>,
+    pub contact_source: Option<String>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -100,9 +103,9 @@ impl Db {
         status: &str,
         limit: i64,
     ) -> DbResult<Vec<ConversationRow>> {
-        let rows = sqlx::query("select cv.id, cv.contact_id, c.name, c.phone_e164, c.wa_consent, cv.status, cv.assignee_id, cv.unread_count, cv.last_message_at,
+        let rows = sqlx::query("select cv.id, cv.contact_id, c.name, c.phone_e164, c.wa_consent, a.display_name as account_name, c.source as contact_source, c.tags, cv.status, cv.assignee_id, cv.unread_count, cv.last_message_at,
                 (select body from messages m where m.conversation_id = cv.id order by m.created_at desc limit 1) as preview
-              from conversations cv join contacts c on c.id = cv.contact_id
+              from conversations cv join contacts c on c.id = cv.contact_id join wa_accounts a on a.id = cv.wa_account_id
               where cv.org_id = $1 and cv.status = $2 order by cv.last_message_at desc nulls last limit $3")
             .bind(org).bind(status).bind(limit.clamp(1, 200)).fetch_all(&self.pool).await?;
         Ok(rows
@@ -117,6 +120,9 @@ impl Db {
                 unread_count: r.get("unread_count"),
                 last_message_at: r.get("last_message_at"),
                 wa_consent: r.get("wa_consent"),
+                account_name: r.get("account_name"),
+                contact_source: r.get("contact_source"),
+                tags: r.get("tags"),
                 preview: r.get("preview"),
             })
             .collect())
