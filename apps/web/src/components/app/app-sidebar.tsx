@@ -63,7 +63,7 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
           </div>
         </div>
       </SidebarHeader>
-      <SidebarContent className="px-1 pt-1">
+      <SidebarContent className="px-1 pt-1 group-data-[collapsible=icon]:px-0">
         {groups.map((g, i) => (
           <SidebarGroup key={g.label ?? i} className="py-1 group-data-[collapsible=icon]:py-2 group-data-[collapsible=icon]:[&:not(:first-child)]:border-t group-data-[collapsible=icon]:[&:not(:first-child)]:border-sidebar-border">
             {g.label ? <SidebarGroupLabel className="h-7 text-[0.6875rem] font-medium uppercase tracking-wider text-sidebar-muted">{g.label}</SidebarGroupLabel> : null}
@@ -111,9 +111,9 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
           <SidebarMenuItem>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <SidebarMenuButton size="lg" className="h-11" tooltip="Account">
+                <SidebarMenuButton size="lg" className="h-11 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!" tooltip="Account">
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-xs font-semibold uppercase text-sidebar-accent-foreground" aria-hidden>{email.slice(0, 1)}</span>
-                  <span className="min-w-0 flex-1 truncate text-left text-sm">{email}</span>
+                  <span className="min-w-0 flex-1 truncate text-left text-sm group-data-[collapsible=icon]:hidden">{email}</span>
                   <ChevronsUpDown className="size-4 text-sidebar-muted group-data-[collapsible=icon]:hidden" aria-hidden />
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
