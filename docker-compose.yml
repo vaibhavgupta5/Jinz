@@ -31,6 +31,20 @@ services:
       valkey:
         condition: service_healthy
 
+  wa-engine:
+    build:
+      context: .
+      dockerfile: infra/docker/engine.Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WA_DATA_DIR: /data/wa
+    volumes:
+      - wa-data:/data/wa
+    depends_on:
+      api:
+        condition: service_healthy
+
   web:
     build:
       context: .
@@ -48,3 +62,4 @@ services:
 
 volumes:
   valkey-data:
+  wa-data:

@@ -1,3 +1,4 @@
+mod admin;
 mod agents;
 pub mod automation;
 mod campaigns;
@@ -8,7 +9,6 @@ mod inbox;
 mod library;
 mod orgs;
 mod settings;
-pub mod sim;
 mod state;
 
 pub use error::ApiError;
@@ -24,11 +24,13 @@ use serde_json::{json, Value};
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
-        .route("/config", get(sim::config))
-        .route("/orgs/{org_id}/sim/inbound", post(sim::inbound))
+        .route("/admin/login", post(admin::login))
+        .route("/admin/orgs", get(admin::orgs))
+        .route("/admin/orgs/{org_id}/ledger", get(admin::ledger))
+        .route("/admin/orgs/{org_id}/credits", post(admin::adjust))
         .route(
-            "/orgs/{org_id}/wa-accounts/{id}/sim-connect",
-            post(sim::connect),
+            "/orgs/{org_id}/wa-accounts/{id}/logout",
+            post(library::logout),
         )
         .route("/me", get(orgs::me))
         .route("/orgs", post(orgs::create_org))

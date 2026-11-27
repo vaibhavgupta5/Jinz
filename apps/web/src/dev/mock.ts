@@ -1,0 +1,87 @@
+// Design-review fixtures. Only used by `npm run dev:mock` (dev server, VITE_MOCK=1); stripped from production builds.
+// Pretends to be a signed-in user and answers API calls with sample data so every screen can be inspected.
+import { supabase } from "@/lib/supabase";
+
+const iso = (minsAgo: number) => new Date(Date.now() - minsAgo * 60000).toISOString();
+const ORG = "00000000-0000-0000-0000-000000000001";
+
+const contacts = [
+  ["Asha Verma", "+919810012345", ["Diwali", "vip"], "opted_in"],
+  ["Rohit Mehta", "+919820023456", ["Diwali"], "opted_in"],
+  ["Priya Nair", "+919830034567", ["Webinar"], "unknown"],
+  ["Imran Qureshi", "+919840045678", ["Diwali", "Webinar"], "opted_in"],
+  ["Sunita Rao", "+919850056789", [], "opted_out"],
+  ["Kabir Singh", "+919860067890", ["vip"], "opted_in"],
+].map(([name, phone, tags, wa], i) => ({ id: `c${i}`, name, phone_e164: phone, email: null, tags, wa_consent: wa }));
+
+const conversations = [
+  { id: "v1", contact_id: "c0", contact_name: "Asha Verma", phone_e164: "+919810012345", status: "open", unread_count: 2, last_message_at: iso(3), preview: "What is the price for the annual plan?", wa_consent: "opted_in" },
+  { id: "v2", contact_id: "c1", contact_name: "Rohit Mehta", phone_e164: "+919820023456", status: "open", unread_count: 0, last_message_at: iso(47), preview: "Thanks, I will check and let you know", wa_consent: "opted_in" },
+  { id: "v3", contact_id: "c3", contact_name: "Imran Qureshi", phone_e164: "+919840045678", status: "open", unread_count: 1, last_message_at: iso(190), preview: "Can you call me tomorrow morning?", wa_consent: "opted_in" },
+  { id: "v4", contact_id: "c5", contact_name: null, phone_e164: "+919860067890", status: "open", unread_count: 0, last_message_at: iso(60 * 26), preview: "Hello", wa_consent: "opted_in" },
+];
+const messages = [
+  { id: "m1", direction: "out", body: "Hi Asha, our Diwali offer is live: 20% off all plans till Sunday.", status: "read", sent_by: "campaign", created_at: iso(60 * 5) },
+  { id: "m2", direction: "in", body: "Looks good. What is the price for the annual plan?", status: "delivered", sent_by: "user", created_at: iso(12) },
+  { id: "m3", direction: "in", body: "Also, is there a free trial?", status: "delivered", sent_by: "user", created_at: iso(3) },
+];
+const campaigns = [
+  { id: "k1", name: "Diwali offer", status: "running", estimate_paise: 4800, spent_paise: 2100, sent: 210, failed: 6, pending: 264, skipped: 12 },
+  { id: "k2", name: "Webinar reminder", status: "completed", estimate_paise: 3200, spent_paise: 3090, sent: 309, failed: 11, pending: 0, skipped: 4 },
+  { id: "k3", name: "Feedback request", status: "paused", estimate_paise: 1500, spent_paise: 400, sent: 40, failed: 1, pending: 109, skipped: 0 },
+  { id: "k4", name: "New year greetings", status: "draft", estimate_paise: 6000, spent_paise: 0, sent: 0, failed: 0, pending: 0, skipped: 0 },
+];
+
+const routes: [RegExp, (m: RegExpMatchArray) => unknown][] = [
+  [/^\/config$/, () => ({})],
+  [/^\/me$/, () => ({ user: { id: "u1", email: "vaibhav@example.com" }, orgs: [{ id: ORG, name: "Acme Ads", role: "owner" }] })],
+  [/\/credits$/, () => ({ balance_paise: 125000, held_paise: 2700, available_paise: 122300 })],
+  [/\/report$/, () => ({ contacts: 1284, messages_sent: 559, messages_failed: 17, spent_paise: 5590 })],
+  [/\/wa-accounts$/, () => ({ accounts: [
+    { id: "a1", display_name: "Sales", phone_e164: "+919900011122", status: "connected", speed_preset: "safe", daily_cap: 300, health_score: 96 },
+    { id: "a2", display_name: "Support", phone_e164: null, status: "pending_qr", speed_preset: "safe", daily_cap: 300, health_score: 100 },
+  ] })],
+  [/\/conversations\/[^/]+\/messages$/, () => ({ messages })],
+  [/\/conversations(\?|$)/, () => ({ conversations })],
+  [/\/contacts(\?|$)/, () => ({ contacts, next: null })],
+  [/\/campaigns$/, () => ({ campaigns })],
+  [/\/automations$/, () => ({ automations: [
+    { id: "t1", name: "Price reply", status: "on", trigger: { type: "keyword", words: ["price", "rate"] }, steps: [{ type: "send", body: "Plans start at ₹499" }, { type: "wait", minutes: 1440 }, { type: "send", body: "Still interested?" }], runs: 42 },
+    { id: "t2", name: "Welcome new leads", status: "off", trigger: { type: "new_contact" }, steps: [{ type: "send", body: "Welcome!" }], runs: 0 },
+  ] })],
+  [/\/templates$/, () => ({ items: [{ id: "x1", name: "Diwali offer", body: "Hi {name:there}, {Diwali|festival} offer: 20% off till Sunday." }] })],
+  [/\/quick-replies$/, () => ({ items: [{ id: "q1", name: "/thanks", body: "Thanks for writing to us!" }] })],
+  [/\/provider-keys$/, () => ({ keys: [{ provider: "gemini", last4: "k29Q", status: "unknown" }] })],
+  [/\/agents$/, () => ({ agents: [{ id: "g1", name: "Lead qualifier", language: "hinglish", greeting: "Namaste", instructions: "Be polite", knowledge: "", provider: "gemini", model: null, voice_id: null, version: 1, has_key: true }] })],
+  [/\/agent-templates$/, () => ({ templates: [] })],
+  [/\/calls$/, () => ({ calls: [] })],
+  [/\/members$/, () => ({ members: [{ user_id: "u1", email: "vaibhav@example.com", role: "owner", status: "active" }, { user_id: "u2", email: "riya@example.com", role: "marketer", status: "active" }] })],
+  [/\/compliance$/, () => ({ call_start: "09:00", call_end: "21:00", status: "incomplete" })],
+  [/\/payments\/config$/, () => ({ payments_enabled: false })],
+  [/\/admin\/orgs$/, () => ({ orgs: [
+    { id: ORG, name: "Acme Ads", owner_email: "vaibhav@example.com", created_at: iso(60 * 24 * 9), members: 2, contacts: 1284, messages_sent: 559, balance_paise: 125000 },
+    { id: "o2", name: "Bright Salon", owner_email: "owner@brightsalon.in", created_at: iso(60 * 24 * 2), members: 1, contacts: 210, messages_sent: 0, balance_paise: 0 },
+  ] })],
+  [/\/admin\/orgs\/[^/]+\/ledger$/, () => ({ entries: [{ type: "topup", amount_paise: 100000, balance_paise: 125000, source: "admin", note: "UPI ref 4821", at: iso(60 * 30) }] })],
+  [/\/admin\/login$/, () => ({ token: "mock" })],
+];
+
+export function installMock() {
+  const session = { access_token: "mock", refresh_token: "mock", expires_at: 9999999999, expires_in: 3600, token_type: "bearer", user: { id: "u1", email: "vaibhav@example.com" } };
+  const auth = supabase.auth as unknown as Record<string, unknown>;
+  auth.getSession = async () => ({ data: { session }, error: null });
+  auth.signOut = async () => ({ error: null });
+  auth.onAuthStateChange = () => ({ data: { subscription: { unsubscribe() {} } } });
+  const real = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const base = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8080";
+    if (!url.startsWith(base)) return real(input, init);
+    const path = url.slice(base.length).replace(/^\/orgs\/[^/]+/, (m) => (m.startsWith("/orgs/") ? m : m));
+    for (const [re, fn] of routes) {
+      const m = path.match(re);
+      if (m) return new Response(JSON.stringify(fn(m)), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+  };
+}

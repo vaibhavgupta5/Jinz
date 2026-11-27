@@ -24,3 +24,6 @@ chrono-tz = "0.10"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 jinz-core = { path = "crates/core" }
+
+[patch.crates-io]
+sqlx-sqlite = { path = "vendor/sqlx-sqlite-stub" }

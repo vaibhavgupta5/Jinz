@@ -1,0 +1,21 @@
+[package]
+name = "sqlx-sqlite"
+version = "0.8.6"
+edition = "2021"
+description = "Empty stand-in so sqlx's unused SQLite driver does not clash with whatsapp-rust's libsqlite3-sys. Jinz uses sqlx with Postgres only."
+
+[features]
+bundled = []
+unbundled = []
+uuid = []
+chrono = []
+json = []
+time = []
+regexp = []
+load-extension = []
+preupdate-hook = []
+deserialize = []
+migrate = []
+any = []
+offline = []
+_unstable-all-types = []

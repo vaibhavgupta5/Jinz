@@ -34,18 +34,15 @@ async fn main() {
 
     let master = jinz_crypto::Key::from_base64(&env("MASTER_KEY"))
         .expect("MASTER_KEY must be 32 bytes, base64");
-    let simulate = std::env::var("SIMULATION")
-        .map(|v| v == "true")
-        .unwrap_or(false);
-    if simulate {
-        tracing::warn!("SIMULATION mode is on: no real WhatsApp messages are sent");
-        jinz_api::sim::spawn(db.clone());
-    }
     let state = AppState {
         db,
         verifier: Arc::new(verifier),
         master: Arc::new(master),
-        simulate,
+        admin_password: std::env::var("ADMIN_PASSWORD")
+            .ok()
+            .filter(|p| !p.is_empty())
+            .map(Arc::new),
+        admin_fails: Arc::new(std::sync::Mutex::new((0, std::time::Instant::now()))),
         razorpay: match (
             std::env::var("RAZORPAY_KEY_ID"),
             std::env::var("RAZORPAY_KEY_SECRET"),

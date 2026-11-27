@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
-const MIGRATIONS: [&str; 8] = [
+const MIGRATIONS: [&str; 9] = [
     include_str!("../../../supabase/tests/prelude.sql"),
     include_str!("../../../supabase/migrations/20260101000001_tenancy.sql"),
     include_str!("../../../supabase/migrations/20260101000002_whatsapp_contacts.sql"),
@@ -23,6 +23,7 @@ const MIGRATIONS: [&str; 8] = [
     include_str!("../../../supabase/migrations/20260101000005_rls.sql"),
     include_str!("../../../supabase/migrations/20260101000006_rates_seed.sql"),
     include_str!("../../../supabase/migrations/20260101000007_voices_seed.sql"),
+    include_str!("../../../supabase/migrations/20260101000008_wa_connect.sql"),
 ];
 
 struct Harness {
@@ -61,7 +62,8 @@ impl Harness {
             verifier: Arc::new(JwtVerifier::from_hs256_secret(SECRET)),
             master: Arc::new(jinz_crypto::Key::generate()),
             webhook_secret: Arc::new(b"whsec".to_vec()),
-            simulate: true,
+            admin_password: Some(Arc::new("admin-pass-123".into())),
+            admin_fails: Arc::new(std::sync::Mutex::new((0, std::time::Instant::now()))),
             razorpay: Some(Arc::new(("rzp_test_key".into(), "rzp_secret".into()))),
         };
         Some(Harness {
@@ -879,7 +881,6 @@ async fn inbound_messages_opt_out_and_inbox_flow() {
 #[tokio::test]
 async fn automations_trigger_wait_and_stop_for_opted_out() {
     use jinz_api::automation::{on_inbound, run_due};
-    use jinz_wa::FakeSender;
     let h = harness!();
     let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
     let org_id: Uuid = org.parse().unwrap();
@@ -933,13 +934,17 @@ async fn automations_trigger_wait_and_stop_for_opted_out() {
         "no duplicate run while one is active"
     );
 
-    let sender = FakeSender::default();
     let now = chrono::Utc::now();
-    run_due(&db, &sender, now).await.unwrap();
-    assert_eq!(sender.sent.lock().unwrap().len(), 1);
+    let queued = || async {
+        sqlx::query_scalar::<_, String>("select body from messages where sent_by = 'automation' and status = 'queued' order by created_at")
+            .fetch_all(&h.pool)
+            .await
+            .unwrap()
+    };
+    run_due(&db, now).await.unwrap();
     assert_eq!(
-        sender.sent.lock().unwrap()[0].1,
-        "Hi there, plans start at Rs 499"
+        queued().await,
+        vec!["Hi there, plans start at Rs 499".to_string()]
     );
     let tags: Vec<String> =
         sqlx::query_scalar("select unnest(tags) from contacts where phone_e164 = '+919822222222'")
@@ -949,16 +954,16 @@ async fn automations_trigger_wait_and_stop_for_opted_out() {
     assert_eq!(tags, vec!["asked-price".to_string()]);
 
     // The follow-up waits an hour. Not yet due now, due after 61 minutes.
-    run_due(&db, &sender, now).await.unwrap();
-    assert_eq!(sender.sent.lock().unwrap().len(), 1);
+    run_due(&db, now).await.unwrap();
+    assert_eq!(queued().await.len(), 1);
     // They opt out during the wait: the follow-up must not be sent.
     db.ingest_inbound(org_id, acct, "+919822222222", "STOP", "w3")
         .await
         .unwrap();
-    run_due(&db, &sender, now + chrono::Duration::minutes(61))
+    run_due(&db, now + chrono::Duration::minutes(61))
         .await
         .unwrap();
-    assert_eq!(sender.sent.lock().unwrap().len(), 1);
+    assert_eq!(queued().await.len(), 1);
     let st: String = sqlx::query_scalar("select status from automation_runs")
         .fetch_one(&h.pool)
         .await
@@ -1040,68 +1045,6 @@ async fn numbers_templates_and_quick_replies() {
         let (_, l) = h.call("GET", &uri, Some(&tok), None).await;
         assert_eq!(l["items"].as_array().unwrap().len(), 1);
     }
-}
-
-#[tokio::test]
-async fn simulation_connects_receives_and_sends_without_a_real_phone() {
-    let h = harness!();
-    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
-    let (_, a) = h
-        .call(
-            "POST",
-            &format!("/orgs/{org}/wa-accounts"),
-            Some(&tok),
-            Some(json!({"display_name": "Sales"})),
-        )
-        .await;
-    let id = a["id"].as_str().unwrap();
-    let (s, c) = h
-        .call(
-            "POST",
-            &format!("/orgs/{org}/wa-accounts/{id}/sim-connect"),
-            Some(&tok),
-            None,
-        )
-        .await;
-    assert_eq!((s, c["status"].as_str()), (200, Some("connected")));
-    let (s, r) = h
-        .call(
-            "POST",
-            &format!("/orgs/{org}/sim/inbound"),
-            Some(&tok),
-            Some(json!({"wa_account_id": id, "from": "98765 43210", "body": "hello"})),
-        )
-        .await;
-    assert_eq!(s, 200);
-    let conv = r["conversation_id"].as_str().unwrap();
-    h.call(
-        "POST",
-        &format!("/orgs/{org}/conversations/{conv}/messages"),
-        Some(&tok),
-        Some(json!({"body": "hi!"})),
-    )
-    .await;
-    jinz_api::sim::tick(&jinz_db::Db::from_pool(h.pool.clone())).await;
-    let (_, m) = h
-        .call(
-            "GET",
-            &format!("/orgs/{org}/conversations/{conv}/messages"),
-            Some(&tok),
-            None,
-        )
-        .await;
-    assert_eq!(m["messages"][1]["status"], "sent");
-    assert_eq!(
-        h.call(
-            "POST",
-            &format!("/orgs/{org}/sim/inbound"),
-            Some(&tok),
-            Some(json!({"wa_account_id": id, "from": "123", "body": "x"}))
-        )
-        .await
-        .0,
-        400
-    );
 }
 
 #[tokio::test]
@@ -1311,5 +1254,170 @@ async fn pause_resume_agents_compliance_and_payment_verify() {
     assert_eq!(
         db.balance(org_id).await.unwrap().balance_paise,
         before + 10_000
+    );
+}
+
+#[tokio::test]
+async fn admin_logs_in_with_the_env_password_and_adjusts_credits() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "client@x.com").await;
+    let raw = |method: &str, uri: &str, token: Option<&str>, body: Option<Value>| {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json");
+        if let Some(t) = token {
+            req = req.header("x-admin-token", t);
+        }
+        let req = req
+            .body(
+                body.map(|b| Body::from(b.to_string()))
+                    .unwrap_or_else(Body::empty),
+            )
+            .unwrap();
+        let router = h.router.clone();
+        async move {
+            let res = router.oneshot(req).await.unwrap();
+            let status = res.status().as_u16();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+
+    // Customer tokens do not open the admin side; no token and a forged token do not either.
+    assert_eq!(raw("GET", "/admin/orgs", None, None).await.0, 401);
+    assert_eq!(
+        raw("GET", "/admin/orgs", Some("9999999999.deadbeef"), None)
+            .await
+            .0,
+        401
+    );
+    assert_eq!(raw("GET", "/admin/orgs", Some(&tok), None).await.0, 401);
+
+    assert_eq!(
+        raw(
+            "POST",
+            "/admin/login",
+            None,
+            Some(json!({"password": "nope"}))
+        )
+        .await
+        .0,
+        401
+    );
+    let (s, t) = raw(
+        "POST",
+        "/admin/login",
+        None,
+        Some(json!({"password": "admin-pass-123"})),
+    )
+    .await;
+    assert_eq!(s, 200);
+    let token = t["token"].as_str().unwrap().to_string();
+
+    let (s, list) = raw("GET", "/admin/orgs", Some(&token), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(list["orgs"][0]["owner_email"], "client@x.com");
+
+    let uri = format!("/admin/orgs/{org}/credits");
+    assert_eq!(
+        raw(
+            "POST",
+            &uri,
+            Some(&token),
+            Some(json!({"amount_rupees": 500, "note": ""}))
+        )
+        .await
+        .0,
+        400,
+        "a reason is required"
+    );
+    assert_eq!(
+        raw(
+            "POST",
+            &uri,
+            Some(&token),
+            Some(json!({"amount_rupees": 0, "note": "zero"}))
+        )
+        .await
+        .0,
+        400
+    );
+    let (s, r) = raw(
+        "POST",
+        &uri,
+        Some(&token),
+        Some(json!({"amount_rupees": 500, "note": "UPI ref 12345"})),
+    )
+    .await;
+    assert_eq!((s, r["balance_paise"].as_i64()), (200, Some(50_000)));
+    assert_eq!(
+        raw(
+            "POST",
+            &uri,
+            Some(&token),
+            Some(json!({"amount_rupees": -9999, "note": "too much"}))
+        )
+        .await
+        .0,
+        400,
+        "cannot go below zero"
+    );
+    assert_eq!(
+        raw(
+            "POST",
+            &uri,
+            Some(&token),
+            Some(json!({"amount_rupees": -100, "note": "refund mistake"}))
+        )
+        .await
+        .0,
+        200
+    );
+
+    let (_, bal) = h
+        .call("GET", &format!("/orgs/{org}/credits"), Some(&tok), None)
+        .await;
+    assert_eq!(
+        bal["available_paise"], 40_000,
+        "the customer sees the new balance"
+    );
+    let (_, led) = raw(
+        "GET",
+        &format!("/admin/orgs/{org}/ledger"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(led["entries"][1]["note"], "UPI ref 12345");
+    let n: i64 = sqlx::query_scalar("select count(*) from audit_log where action = 'admin.credit'")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
+
+    // Too many wrong passwords lock the login, even for the right password.
+    for _ in 0..5 {
+        raw(
+            "POST",
+            "/admin/login",
+            None,
+            Some(json!({"password": "bad"})),
+        )
+        .await;
+    }
+    assert_eq!(
+        raw(
+            "POST",
+            "/admin/login",
+            None,
+            Some(json!({"password": "admin-pass-123"}))
+        )
+        .await
+        .0,
+        400
     );
 }

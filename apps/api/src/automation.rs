@@ -11,7 +11,7 @@ use chrono::{DateTime, Duration, Utc};
 use jinz_auth::Permission;
 use jinz_db::inbox::Ingested;
 use jinz_db::{Db, DbError, DbResult};
-use jinz_wa::{render, Sender};
+use jinz_wa::render;
 use rand::SeedableRng;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -117,7 +117,8 @@ pub async fn on_inbound(db: &Db, org: Uuid, ing: &Ingested, body: &str) -> DbRes
 }
 
 /// Advance every run that is due. Returns how many steps ran.
-pub async fn run_due(db: &Db, sender: &impl Sender, now: DateTime<Utc>) -> DbResult<usize> {
+/// Message steps are queued; the WhatsApp service sends them from the right number.
+pub async fn run_due(db: &Db, now: DateTime<Utc>) -> DbResult<usize> {
     let runs = sqlx::query("select r.id, r.org_id, r.contact_id, r.current_step, r.context, a.steps from automation_runs r join automations a on a.id = r.automation_id where r.status = 'running' and r.next_run_at <= $1 order by r.next_run_at limit 200")
         .bind(now).fetch_all(&db.pool).await?;
     let mut ran = 0;
@@ -164,12 +165,9 @@ pub async fn run_due(db: &Db, sender: &impl Sender, now: DateTime<Utc>) -> DbRes
                     let conv: Option<Uuid> = context["conversation_id"]
                         .as_str()
                         .and_then(|x| x.parse().ok());
-                    let ok = sender
-                        .send_text(&c.get::<String, _>("phone_e164"), &text)
-                        .await;
                     if let Some(conv) = conv {
-                        sqlx::query("insert into messages (org_id, conversation_id, direction, kind, body, status, error, sent_by) values ($1,$2,'out','text',$3,$4,$5,'automation')")
-                            .bind(org).bind(conv).bind(&text).bind(if ok.is_ok() { "sent" } else { "failed" }).bind(ok.as_ref().err().map(|e| e.to_string())).execute(&db.pool).await?;
+                        sqlx::query("insert into messages (org_id, conversation_id, direction, kind, body, status, sent_by) values ($1,$2,'out','text',$3,'queued','automation')")
+                            .bind(org).bind(conv).bind(&text).execute(&db.pool).await?;
                     }
                 }
                 _ => {}

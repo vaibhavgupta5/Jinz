@@ -18,6 +18,11 @@ declare module "@tanstack/react-router" {
   }
 }
 
+if (import.meta.env.DEV && import.meta.env.VITE_MOCK === "1") {
+  const { installMock } = await import("./dev/mock");
+  installMock();
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>

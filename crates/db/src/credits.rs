@@ -187,3 +187,25 @@ impl Db {
         Ok(true)
     }
 }
+
+impl Db {
+    /// Manual balance change by a platform admin (until online payments exist).
+    /// Positive adds credits, negative removes them but never below zero.
+    /// Returns the new balance. Always leaves an audit entry with the reason.
+    pub async fn admin_adjust(&self, org: Uuid, paise: i64, note: &str) -> DbResult<i64> {
+        let mut tx = self.pool.begin().await?;
+        let bal = lock_and_balance(&mut tx, org).await?;
+        let new = bal + paise;
+        if paise == 0 || new < 0 {
+            return Err(DbError::Conflict);
+        }
+        let kind = if paise > 0 { "topup" } else { "adjustment" };
+        sqlx::query("insert into credit_ledger (org_id, entry_type, amount_paise, balance_after_paise, ref_type, ref_id, meta) values ($1,$2,$3,$4,'admin',$5,$6)")
+            .bind(org).bind(kind).bind(paise).bind(new).bind(Uuid::now_v7().to_string()).bind(serde_json::json!({ "note": note }))
+            .execute(&mut *tx).await?;
+        sqlx::query("insert into audit_log (org_id, action, target_type, meta) values ($1,'admin.credit','org',$2)")
+            .bind(org).bind(serde_json::json!({ "paise": paise, "note": note })).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(new)
+    }
+}

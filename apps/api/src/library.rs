@@ -91,16 +91,42 @@ pub async fn set_speed(
     Ok(Json(json!({ "speed_preset": b.speed_preset })))
 }
 
-/// The QR code comes from the WhatsApp connection service, which is not built yet.
+/// Ask the WhatsApp service to connect this number and return the current QR code (if any).
+/// The page calls this every couple of seconds until the status turns to connected.
 pub async fn qr(
     State(s): State<AppState>,
     AuthUser(c): AuthUser,
-    Path((org, _id)): Path<(Uuid, Uuid)>,
+    Path((org, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<Value>, ApiError> {
     s.authorize(org, c.sub, Permission::ManageSettings).await?;
-    Err(ApiError::ServiceUnavailable(
-        "WhatsApp connection is not available yet. We will let you know when it is.".into(),
-    ))
+    let row = sqlx::query("select status, qr_code, qr_expires_at > now() as qr_fresh from wa_accounts where id = $1 and org_id = $2")
+        .bind(id).bind(org).fetch_optional(&s.db.pool).await.map_err(DbError::from)?.ok_or(ApiError::NotFound)?;
+    let status: String = row.get("status");
+    if status != "connected" {
+        sqlx::query("update wa_accounts set connect_requested_at = now(), logout_requested_at = null where id = $1").bind(id).execute(&s.db.pool).await.map_err(DbError::from)?;
+    }
+    let fresh = row.get::<Option<bool>, _>("qr_fresh").unwrap_or(false);
+    let qr = if fresh {
+        row.get::<Option<String>, _>("qr_code")
+    } else {
+        None
+    };
+    Ok(Json(json!({ "status": status, "qr": qr })))
+}
+
+/// Unlink this number from WhatsApp. The WhatsApp service does the actual logout.
+pub async fn logout(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::ManageSettings).await?;
+    let n = sqlx::query("update wa_accounts set logout_requested_at = now(), connect_requested_at = null where id = $1 and org_id = $2")
+        .bind(id).bind(org).execute(&s.db.pool).await.map_err(DbError::from)?.rows_affected();
+    if n == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

@@ -13,9 +13,11 @@ pub struct AppState {
     pub master: Arc<jinz_crypto::Key>,
     /// Razorpay webhook secret. Empty means webhooks are refused.
     pub webhook_secret: Arc<Vec<u8>>,
-    /// SIMULATION=true: nothing is sent for real; see sim.rs.
-    pub simulate: bool,
     /// Razorpay (key id, key secret). None means paying is not switched on.
+    /// ADMIN_PASSWORD from the environment. Empty or missing turns the admin side off.
+    pub admin_password: Option<Arc<String>>,
+    /// Failed admin logins: (count, first failure time). Locks the login for a while.
+    pub admin_fails: Arc<std::sync::Mutex<(u32, std::time::Instant)>>,
     pub razorpay: Option<Arc<(String, String)>>,
 }
 
