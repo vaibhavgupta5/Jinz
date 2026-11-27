@@ -19,3 +19,4 @@
 - Web login is still a placeholder; screens read `VITE_API_URL`, `VITE_DEV_TOKEN`, `VITE_ORG_ID`.
 - BYOK keys are stored encrypted but not yet tested against the providers (status stays "unknown").
 - API now needs `MASTER_KEY` (base64, 32 bytes) and optionally `RAZORPAY_WEBHOOK_SECRET`.
+- Storage is Supabase Storage (S3 API), not Cloudflare R2. Env vars are `STORAGE_*`. Region comes from Dashboard > Storage > S3 Connection. Keep buckets private; use signed URLs. Untested until the first upload code exists.

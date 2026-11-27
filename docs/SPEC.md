@@ -90,7 +90,7 @@ These were decided with the product owner. Do not change them without asking.
 | D4 | Queues: **BullMQ** on Redis 6.2+ / Valkey via the official Rust crate `bullmq-official` (imported as `bullmq`). It uses the same Lua scripts as Node BullMQ, so a Node bull-board sidecar can show queues. | Product owner asked for BullMQ; official Rust port exists ([announcement](https://bullmq.io/news/260712/rust-release/)). ⚠ VERIFY crate maturity in Phase 2 with a spike. |
 | D5 | Frontend: **React 19 + Vite + TypeScript (strict)**, **TanStack Router (file-based), Query, Table, Virtual, Form**, **shadcn/ui** on **Tailwind v4** (`tw-animate-css`, OKLCH tokens). Plain SPA, no TanStack Start / SSR. | Product owner asked for TanStack; Rust owns the server. |
 | D6 | **Supabase**: Postgres (+ RLS), Auth (email OTP + Google), Realtime (Broadcast, private channels). Region: Mumbai (ap-south-1). ⚠ VERIFY region availability. | Product owner's choice. |
-| D7 | Object storage: **Cloudflare R2** (S3 API) for recordings, clips, media, TTS cache. | Free egress; recordings are large. |
+| D7 | Object storage: **Supabase Storage** (private buckets, S3-compatible API) for recordings, clips, media, TTS cache. | One vendor fewer; same S3 API, so we can move to Supabase Storage later if egress cost matters. |
 | D8 | Hosting: Mumbai region VMs (AWS ap-south-1, DigitalOcean BLR, or E2E Networks). Docker Compose first, no Kubernetes. | Voice latency + data residency + cost. |
 | D9 | AI agent mode is **BYOK**: Gemini, Claude, OpenAI. Two brain modes: **speech-to-speech** (Gemini Live, OpenAI Realtime) and **cascaded** (STT → LLM → TTS). Claude is cascaded only. | Product owner's choice; Claude has no native speech I/O. |
 | D10 | Speech options: **Sarvam TTS** (paid, best Indic quality), **Free voice** (self-hosted open-source TTS on our server), **Browser voice** (Web Speech API, **preview only, never on live calls**), **Audio clip** (uploaded MP3, played as-is). STT: Sarvam. | Product owner's choice. Browser speech audio cannot be routed into a server-side phone call. |
@@ -217,7 +217,7 @@ Goals (P0 unless marked):
 │ carrier webhooks (call control) + media WebSocket (bidirectional)      │
 │ audio DSP (μ-law ⇄ PCM16, resample), VAD, barge-in                     │
 │ Brain: S2S (Gemini Live / OpenAI Realtime) or Cascaded (Sarvam STT →   │
-│        LLM stream → TTS engine) · recorder → R2                        │
+│        LLM stream → TTS engine) · recorder → Supabase Storage                        │
 └────────────┬─────────────────────────────────────┬───────────────────┘
              ▼                                     ▼
    Carrier (Plivo / Exotel)              services/tts-free (open-source TTS)
@@ -391,7 +391,7 @@ On disconnect: auto-reconnect with backoff (1s → 60s); after logout/ban signal
 - On instance start: claim unowned accounts with status `connected/reconnecting` (round-robin by hash) until capacity (configurable, start 300 per instance ⚠ measure memory).
 
 ### 7.3 Inbound
-- Client event → normalise → `wa-inbound` queue → worker upserts contact + conversation + message → download media to R2 (queue `wa-media`) → Realtime `inbox.message` → automation trigger evaluation (`automations` queue).
+- Client event → normalise → `wa-inbound` queue → worker upserts contact + conversation + message → download media to Supabase Storage (queue `wa-media`) → Realtime `inbox.message` → automation trigger evaluation (`automations` queue).
 - Delivery/read receipts update `messages.status`.
 - Opt-out keywords (`STOP`, `UNSUBSCRIBE`, `बंद`, configurable) → add to `suppression`, auto-reply confirmation, cancel pending sends.
 
@@ -426,7 +426,7 @@ Rust uses `bullmq-official` (`use bullmq::{Queue, Worker}`). Redis/Valkey 6.2+. 
 | `wa-control` | api | wa-engine | 10 | connect, disconnect, logout, refresh profile |
 | `wa-send.{account_id}` | worker, api | wa-engine (lease holder) | 1 per queue | pacing via delayed jobs + rate limiter |
 | `wa-inbound` | wa-engine | worker | 20 | persist + fan-out |
-| `wa-media` | worker | worker | 5 | download/upload media to R2 |
+| `wa-media` | worker | worker | 5 | download/upload media to Supabase Storage |
 | `campaigns` | api | worker | 5 | expand audience → recipients, schedule per-recipient jobs in sending window |
 | `calls-dial` | worker | voice-gateway | per carrier CPS limit | outbound call placement; respects calling hours, DND, consent |
 | `call-post` | voice-gateway | worker | 5 | upload recording, transcript (Sarvam batch), summary (BYOK LLM), outcome → automations, WA follow-up |
@@ -483,7 +483,7 @@ Caller → Indian number → carrier → webhook POST /carrier/{carrier}/answer
 - Where a provider accepts μ-law directly (OpenAI Realtime may support `g711_ulaw` ⚠ VERIFY), skip transcoding.
 - **VAD**: Silero VAD via `ort` (ONNX) or `webrtc-vad`; endpointing 500–700 ms silence (tunable per agent).
 - **Barge-in**: when caller speech is detected while agent audio plays → send carrier "clear audio" command ⚠ VERIFY, cancel TTS stream, truncate LLM turn.
-- **Recorder**: keep two PCM tracks (caller, agent) with timestamps → on hangup mix to stereo (caller L, agent R) → encode Opus/OGG (crate `opus` or ffmpeg) → R2 `recordings/{org}/{yyyy}/{mm}/{call_id}.ogg`. Recording via our stream means no carrier recording fee.
+- **Recorder**: keep two PCM tracks (caller, agent) with timestamps → on hangup mix to stereo (caller L, agent R) → encode Opus/OGG (crate `opus` or ffmpeg) → Supabase Storage `recordings/{org}/{yyyy}/{mm}/{call_id}.ogg`. Recording via our stream means no carrier recording fee.
 - **Latency budget** (target first audio after caller stops talking): ≤ 1.2 s cascaded, ≤ 0.8 s S2S. Log per-turn timings (`vad_end → stt_final → llm_first_token → tts_first_byte → first_frame_sent`).
 
 ### 9.4 Human calls (P0)
@@ -529,7 +529,7 @@ pub trait TtsEngine: Send + Sync {
     fn price_estimate_paise(&self, chars: usize) -> i64;
 }
 ```
-- **Cache first**: `hash(engine|voice|lang|text|params)` → `tts_cache` → R2. Static phrases (greetings, notices, broadcast text) are pre-rendered by `tts-render` jobs so live calls play them instantly and pay once.
+- **Cache first**: `hash(engine|voice|lang|text|params)` → `tts_cache` → Supabase Storage. Static phrases (greetings, notices, broadcast text) are pre-rendered by `tts-render` jobs so live calls play them instantly and pay once.
 - Agent turns are streamed sentence-by-sentence: LLM tokens → sentence splitter (handles `।` Devanagari danda, `?`, `!`, `.`) → TTS stream → audio frames.
 
 ### 10.3 Free voice engine (`services/tts-free`)
@@ -625,7 +625,7 @@ What the product enforces (`crates/compliance`), configurable as rules data, not
 
 ## 13. Credits and billing
 
-- Prepaid wallet in **paise**. Top-up via Razorpay Orders → Checkout → webhook `payment.captured` (signature verified, idempotent) → ledger `topup` + GST invoice (PDF to R2).
+- Prepaid wallet in **paise**. Top-up via Razorpay Orders → Checkout → webhook `payment.captured` (signature verified, idempotent) → ledger `topup` + GST invoice (PDF to Supabase Storage).
 - **Holds**: before a call starts, place a hold for `max_minutes × rate`; on end, settle actual and release the rest. Campaign launch checks `balance ≥ estimate` (or at least 20% with auto-pause when balance hits zero).
 - Metered items: call minutes (per carrier pulse), phone number monthly rent, Sarvam STT/TTS characters/minutes (if platform key used), storage over free quota (P1). WhatsApp messages are **not metered** (subscription later, P2).
 - Low-balance alerts at threshold (email + in-app banner); hard stop at zero for calls.
@@ -975,7 +975,7 @@ Rules:
 3. Items marked "⚠ VERIFY" in the spec are unconfirmed. Check official docs before relying on them.
    If reality differs, follow reality, update docs/SPEC.md in the same change, and tell me.
 4. Stack is fixed: Rust (axum, tokio, sqlx, bullmq-official), React 19 + Vite + TS strict,
-   TanStack Router/Query/Table/Virtual/Form, shadcn/ui on Tailwind v4, Supabase, Cloudflare R2.
+   TanStack Router/Query/Table/Virtual/Form, shadcn/ui on Tailwind v4, Supabase, Supabase Storage.
 5. Never hardcode or log secrets, keys, OTPs, or full phone numbers. Money is integer paise.
    Phone numbers are E.164. Times are stored UTC and displayed IST.
 6. UI must follow SPEC §14 (design system) and §15 (screens) exactly: plain-language copy from the
@@ -1116,7 +1116,7 @@ Acceptance:
 Phase 5. Read SPEC §3.3, §6 (contacts…imports), §15.3, §12 items 4 and 7.
 Build:
 - Contacts CRUD API with filtering, sorting, cursor pagination; custom fields; tags; suppression list.
-- Import: upload to R2 (presigned PUT), mapping API, `imports` queue job (CSV + XLSX via calamine),
+- Import: upload to Supabase Storage (presigned PUT), mapping API, `imports` queue job (CSV + XLSX via calamine),
   normalise phone (crates/core), dedupe/merge rules (phone is key; non-empty incoming values win unless
   "keep existing" chosen), consent capture into `consents`, error report CSV. Progress via Realtime.
 - Audiences: filter JSON → SQL builder (whitelisted fields/operators only, parameterised), live count,
@@ -1135,11 +1135,11 @@ Acceptance:
 Phase 6. Read SPEC §7.3, §7.4, §3.4, §15.4.
 Build:
 - wa-inbound pipeline: persist messages, upsert contact/conversation, unread counts, receipts,
-  media download (wa-media) to R2, opt-out keywords → suppression + confirmation reply.
+  media download (wa-media) to Supabase Storage, opt-out keywords → suppression + confirmation reply.
 - Outbound: per-account queue wa-send.{id}, worker inside wa-engine lease holder, presence typing,
   suppression/consent check, message status updates.
 - API: conversations list (filters, search), messages (cursor), send message (text/media/clip),
-  assign, close, notes, quick replies CRUD. Signed R2 GET URLs for media.
+  assign, close, notes, quick replies CRUD. Signed Supabase Storage GET URLs for media.
 - UI per §15.4: three-pane inbox, virtualised list and messages, composer with quick replies (/),
   voice-note player, realtime append via setQueryData, keyboard shortcuts.
 Acceptance:
@@ -1195,7 +1195,7 @@ Build:
 - Audio clips: upload (presigned), validation by decoding (symphonia), audio-process job → call_key,
   wa_key, duration, peaks. Used-in tracking; delete blocked when in use.
 - crates/speech: TtsEngine trait; Sarvam engine (verify API: voices, languages, streaming, formats);
-  tts_cache with R2; tts-render job; /tts/preview endpoint (rate-limited, cached).
+  tts_cache with Supabase Storage; tts-render job; /tts/preview endpoint (rate-limited, cached).
 - Free TTS: bake-off script over the candidates in §10.3 (20 fixed Hindi/Hinglish/English sentences),
   output a markdown table (RTF, first-byte latency, licence, notes) + WAV samples to docs/tts-bakeoff/.
   Implement services/tts-free for the best candidate ONLY after I pick it; until then implement the
@@ -1277,7 +1277,7 @@ Acceptance:
 ```
 Phase 13. Read SPEC §13, §15.11 (Billing).
 Build: Razorpay orders + checkout + webhook (signature, idempotency), ledger, holds, rates admin,
-low-balance alerts, hard stop at zero for calls, GST invoice PDF (typst or printpdf) to R2,
+low-balance alerts, hard stop at zero for calls, GST invoice PDF (typst or printpdf) to Supabase Storage,
 Billing UI (balance, top-up, usage chart, ledger, invoices), credits meter live in sidebar.
 Acceptance:
 - Ledger invariants test: balance_after always equals previous + amount; no negative balance except

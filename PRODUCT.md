@@ -10,7 +10,7 @@ web
 
 - Frontend: React 19 + Vite + TypeScript, TanStack (Router, Query, Table, Virtual, Form), shadcn/ui on Tailwind v4.
 - Backend: Rust (axum + tokio), BullMQ on Redis/Valkey via the official `bullmq-official` crate.
-- Data: Supabase (Postgres + Auth + Realtime). Object storage: Cloudflare R2 (S3 API).
+- Data: Supabase (Postgres + Auth + Realtime). Object storage: Supabase Storage (S3-compatible API).
 - Full detail: `docs/SPEC.md`.
 
 ## Users
