@@ -2,6 +2,7 @@
 
 pub mod contacts;
 pub mod credits;
+pub mod inbox;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;

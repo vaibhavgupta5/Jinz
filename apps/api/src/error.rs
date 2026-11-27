@@ -9,6 +9,7 @@ pub enum ApiError {
     NotFound,
     Conflict(&'static str),
     BadRequest(String),
+    ServiceUnavailable(String),
     Internal,
 }
 
@@ -25,6 +26,7 @@ impl IntoResponse for ApiError {
             ApiError::NotFound => (StatusCode::NOT_FOUND, "Not found.".to_string()),
             ApiError::Conflict(m) => (StatusCode::CONFLICT, m.to_string()),
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
+            ApiError::ServiceUnavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
             ApiError::Internal => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Something went wrong on our side.".to_string(),

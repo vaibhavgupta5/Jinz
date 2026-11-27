@@ -60,6 +60,7 @@ impl Harness {
             verifier: Arc::new(JwtVerifier::from_hs256_secret(SECRET)),
             master: Arc::new(jinz_crypto::Key::generate()),
             webhook_secret: Arc::new(b"whsec".to_vec()),
+            simulate: true,
         };
         Some(Harness {
             router: app(state),
@@ -736,5 +737,367 @@ async fn razorpay_webhook_needs_signature_and_credits_once() {
             .balance_paise,
         10_000,
         "18% GST removed, credited once"
+    );
+}
+
+#[tokio::test]
+async fn inbound_messages_opt_out_and_inbox_flow() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+
+    let first = db
+        .ingest_inbound(org_id, acct, "+919811111111", "Hi, price?", "wa1")
+        .await
+        .unwrap();
+    assert!(first.new_contact && !first.opted_out);
+    let again = db
+        .ingest_inbound(org_id, acct, "+919811111111", "ok", "wa2")
+        .await
+        .unwrap();
+    assert!(!again.new_contact);
+    assert_eq!(again.conversation_id, first.conversation_id);
+
+    let (_, list) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/conversations"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(list["conversations"][0]["unread_count"], 2);
+    assert_eq!(list["conversations"][0]["preview"], "ok");
+    let conv = first.conversation_id;
+    let (_, m) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/conversations/{conv}/messages"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(m["messages"].as_array().unwrap().len(), 2);
+    let (_, list) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/conversations"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(
+        list["conversations"][0]["unread_count"], 0,
+        "opening marks read"
+    );
+
+    let (s, r) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/conversations/{conv}/messages"),
+            Some(&tok),
+            Some(json!({"body": "Rs 499"})),
+        )
+        .await;
+    assert_eq!((s, r["status"].as_str()), (201, Some("queued")));
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/conversations/{conv}/messages"),
+            Some(&tok),
+            Some(json!({"body": "  "}))
+        )
+        .await
+        .0,
+        400
+    );
+
+    // STOP opts the contact out; replying afterwards is refused.
+    let stop = db
+        .ingest_inbound(org_id, acct, "+919811111111", " Stop ", "wa3")
+        .await
+        .unwrap();
+    assert!(stop.opted_out);
+    let (s, e) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/conversations/{conv}/messages"),
+            Some(&tok),
+            Some(json!({"body": "hello"})),
+        )
+        .await;
+    assert_eq!(s, 400);
+    assert!(e["error"].as_str().unwrap().contains("not to be messaged"));
+
+    let (s, _) = h
+        .call(
+            "PATCH",
+            &format!("/orgs/{org}/conversations/{conv}"),
+            Some(&tok),
+            Some(json!({"status": "closed"})),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (_, open) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/conversations"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(open["conversations"].as_array().unwrap().len(), 0);
+
+    let (s, _) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/contacts/{}/notes", first.contact_id),
+            Some(&tok),
+            Some(json!({"body": "Wants a demo"})),
+        )
+        .await;
+    assert_eq!(s, 201);
+    // Another org cannot read this conversation.
+    let (other, _, _) = org_with_owner(&h, "z@x.com").await;
+    assert_eq!(
+        h.call(
+            "GET",
+            &format!("/orgs/{org}/conversations"),
+            Some(&other),
+            None
+        )
+        .await
+        .0,
+        403
+    );
+}
+
+#[tokio::test]
+async fn automations_trigger_wait_and_stop_for_opted_out() {
+    use jinz_api::automation::{on_inbound, run_due};
+    use jinz_wa::FakeSender;
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+
+    let bad = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/automations"),
+            Some(&tok),
+            Some(json!({"name": "x", "trigger": {"type": "keyword", "words": []}, "steps": []})),
+        )
+        .await;
+    assert_eq!(bad.0, 400);
+    let (s, a) = h.call("POST", &format!("/orgs/{org}/automations"), Some(&tok), Some(json!({
+        "name": "Price reply", "trigger": {"type": "keyword", "words": ["price"]},
+        "steps": [{"type": "send", "body": "Hi {name:there}, plans start at Rs 499"}, {"type": "tag", "tag": "asked-price"}, {"type": "wait", "minutes": 60}, {"type": "send", "body": "Still interested?"}]}))).await;
+    assert_eq!(s, 201);
+    let aid = a["id"].as_str().unwrap().to_string();
+
+    // Off by default: nothing starts.
+    let ing = db
+        .ingest_inbound(org_id, acct, "+919822222222", "what is the price", "w1")
+        .await
+        .unwrap();
+    assert_eq!(
+        on_inbound(&db, org_id, &ing, "what is the price")
+            .await
+            .unwrap(),
+        0
+    );
+    h.call(
+        "PATCH",
+        &format!("/orgs/{org}/automations/{aid}"),
+        Some(&tok),
+        Some(json!({"status": "on"})),
+    )
+    .await;
+    let ing = db
+        .ingest_inbound(org_id, acct, "+919822222222", "price please", "w2")
+        .await
+        .unwrap();
+    assert_eq!(
+        on_inbound(&db, org_id, &ing, "price please").await.unwrap(),
+        1
+    );
+    assert_eq!(
+        on_inbound(&db, org_id, &ing, "price please").await.unwrap(),
+        0,
+        "no duplicate run while one is active"
+    );
+
+    let sender = FakeSender::default();
+    let now = chrono::Utc::now();
+    run_due(&db, &sender, now).await.unwrap();
+    assert_eq!(sender.sent.lock().unwrap().len(), 1);
+    assert_eq!(
+        sender.sent.lock().unwrap()[0].1,
+        "Hi there, plans start at Rs 499"
+    );
+    let tags: Vec<String> =
+        sqlx::query_scalar("select unnest(tags) from contacts where phone_e164 = '+919822222222'")
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!(tags, vec!["asked-price".to_string()]);
+
+    // The follow-up waits an hour. Not yet due now, due after 61 minutes.
+    run_due(&db, &sender, now).await.unwrap();
+    assert_eq!(sender.sent.lock().unwrap().len(), 1);
+    // They opt out during the wait: the follow-up must not be sent.
+    db.ingest_inbound(org_id, acct, "+919822222222", "STOP", "w3")
+        .await
+        .unwrap();
+    run_due(&db, &sender, now + chrono::Duration::minutes(61))
+        .await
+        .unwrap();
+    assert_eq!(sender.sent.lock().unwrap().len(), 1);
+    let st: String = sqlx::query_scalar("select status from automation_runs")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(st, "stopped");
+}
+
+#[tokio::test]
+async fn numbers_templates_and_quick_replies() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let (s, a) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/wa-accounts"),
+            Some(&tok),
+            Some(json!({"display_name": "Sales"})),
+        )
+        .await;
+    assert_eq!((s, a["status"].as_str()), (201, Some("pending_qr")));
+    let id = a["id"].as_str().unwrap();
+    assert_eq!(
+        h.call(
+            "PATCH",
+            &format!("/orgs/{org}/wa-accounts/{id}"),
+            Some(&tok),
+            Some(json!({"speed_preset": "turbo"}))
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        h.call(
+            "PATCH",
+            &format!("/orgs/{org}/wa-accounts/{id}"),
+            Some(&tok),
+            Some(json!({"speed_preset": "normal"}))
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        h.call(
+            "GET",
+            &format!("/orgs/{org}/wa-accounts/{id}/qr"),
+            Some(&tok),
+            None
+        )
+        .await
+        .0,
+        503
+    );
+    for (path, name) in [("templates", "Diwali"), ("quick-replies", "/thanks")] {
+        let uri = format!("/orgs/{org}/{path}");
+        assert_eq!(
+            h.call(
+                "POST",
+                &uri,
+                Some(&tok),
+                Some(json!({"name": name, "body": "Hello {name}"}))
+            )
+            .await
+            .0,
+            201
+        );
+        assert_eq!(
+            h.call(
+                "POST",
+                &uri,
+                Some(&tok),
+                Some(json!({"name": "", "body": "x"}))
+            )
+            .await
+            .0,
+            400
+        );
+        let (_, l) = h.call("GET", &uri, Some(&tok), None).await;
+        assert_eq!(l["items"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn simulation_connects_receives_and_sends_without_a_real_phone() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let (_, a) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/wa-accounts"),
+            Some(&tok),
+            Some(json!({"display_name": "Sales"})),
+        )
+        .await;
+    let id = a["id"].as_str().unwrap();
+    let (s, c) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/wa-accounts/{id}/sim-connect"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!((s, c["status"].as_str()), (200, Some("connected")));
+    let (s, r) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/sim/inbound"),
+            Some(&tok),
+            Some(json!({"wa_account_id": id, "from": "98765 43210", "body": "hello"})),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let conv = r["conversation_id"].as_str().unwrap();
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/conversations/{conv}/messages"),
+        Some(&tok),
+        Some(json!({"body": "hi!"})),
+    )
+    .await;
+    jinz_api::sim::tick(&jinz_db::Db::from_pool(h.pool.clone())).await;
+    let (_, m) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/conversations/{conv}/messages"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(m["messages"][1]["status"], "sent");
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/sim/inbound"),
+            Some(&tok),
+            Some(json!({"wa_account_id": id, "from": "123", "body": "x"}))
+        )
+        .await
+        .0,
+        400
     );
 }

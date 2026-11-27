@@ -21,7 +21,11 @@ async fn main() {
         .expect("connect to database");
 
     // Either a shared HS256 secret (older Supabase projects) or a JWKS document fetched at startup.
-    let verifier = if let Ok(secret) = std::env::var("SUPABASE_JWT_SECRET") {
+    // An empty value (a blank line in .env) counts as not set.
+    let secret = std::env::var("SUPABASE_JWT_SECRET")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let verifier = if let Some(secret) = secret {
         JwtVerifier::from_hs256_secret(secret.as_bytes())
     } else {
         let json = std::fs::read_to_string(env("SUPABASE_JWKS_FILE")).expect("read JWKS file");
@@ -30,10 +34,18 @@ async fn main() {
 
     let master = jinz_crypto::Key::from_base64(&env("MASTER_KEY"))
         .expect("MASTER_KEY must be 32 bytes, base64");
+    let simulate = std::env::var("SIMULATION")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    if simulate {
+        tracing::warn!("SIMULATION mode is on: no real WhatsApp messages are sent");
+        jinz_api::sim::spawn(db.clone());
+    }
     let state = AppState {
         db,
         verifier: Arc::new(verifier),
         master: Arc::new(master),
+        simulate,
         webhook_secret: Arc::new(
             std::env::var("RAZORPAY_WEBHOOK_SECRET")
                 .unwrap_or_default()

@@ -1,9 +1,13 @@
+pub mod automation;
 mod campaigns;
 mod contacts;
 pub mod engine;
 mod error;
+mod inbox;
+mod library;
 mod orgs;
 mod settings;
+pub mod sim;
 mod state;
 
 pub use error::ApiError;
@@ -11,7 +15,7 @@ pub use settings::read_key;
 pub use state::AppState;
 
 use axum::{
-    routing::{get, patch, post, put},
+    routing::{delete, get, patch, post, put},
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -19,6 +23,12 @@ use serde_json::{json, Value};
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/config", get(sim::config))
+        .route("/orgs/{org_id}/sim/inbound", post(sim::inbound))
+        .route(
+            "/orgs/{org_id}/wa-accounts/{id}/sim-connect",
+            post(sim::connect),
+        )
         .route("/me", get(orgs::me))
         .route("/orgs", post(orgs::create_org))
         .route("/orgs/{org_id}/members", get(orgs::list_members))
@@ -28,7 +38,7 @@ pub fn app(state: AppState) -> Router {
         .route("/orgs/{org_id}/contacts/import", post(contacts::import))
         .route(
             "/orgs/{org_id}/contacts/{contact_id}",
-            axum::routing::delete(contacts::delete),
+            delete(contacts::delete),
         )
         .route(
             "/orgs/{org_id}/contacts/{contact_id}/consent",
@@ -55,6 +65,46 @@ pub fn app(state: AppState) -> Router {
             put(settings::put_key).delete(settings::delete_key),
         )
         .route("/webhooks/razorpay", post(settings::razorpay_webhook))
+        .route("/orgs/{org_id}/conversations", get(inbox::list))
+        .route("/orgs/{org_id}/conversations/{id}", patch(inbox::update))
+        .route(
+            "/orgs/{org_id}/conversations/{id}/messages",
+            get(inbox::messages).post(inbox::reply),
+        )
+        .route(
+            "/orgs/{org_id}/contacts/{id}/notes",
+            get(inbox::list_notes).post(inbox::add_note),
+        )
+        .route(
+            "/orgs/{org_id}/automations",
+            get(automation::list).post(automation::create),
+        )
+        .route(
+            "/orgs/{org_id}/automations/{id}",
+            patch(automation::set_status).delete(automation::delete),
+        )
+        .route(
+            "/orgs/{org_id}/wa-accounts",
+            get(library::list_accounts).post(library::create_account),
+        )
+        .route("/orgs/{org_id}/wa-accounts/{id}", patch(library::set_speed))
+        .route("/orgs/{org_id}/wa-accounts/{id}/qr", get(library::qr))
+        .route(
+            "/orgs/{org_id}/templates",
+            get(library::list_templates).post(library::create_template),
+        )
+        .route(
+            "/orgs/{org_id}/templates/{id}",
+            delete(library::delete_template),
+        )
+        .route(
+            "/orgs/{org_id}/quick-replies",
+            get(library::list_quick).post(library::create_quick),
+        )
+        .route(
+            "/orgs/{org_id}/quick-replies/{id}",
+            delete(library::delete_quick),
+        )
         .route("/invites/accept", post(orgs::accept_invite))
         .with_state(state)
 }

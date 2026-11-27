@@ -13,6 +13,8 @@ pub struct AppState {
     pub master: Arc<jinz_crypto::Key>,
     /// Razorpay webhook secret. Empty means webhooks are refused.
     pub webhook_secret: Arc<Vec<u8>>,
+    /// SIMULATION=true: nothing is sent for real; see sim.rs.
+    pub simulate: bool,
 }
 
 /// The signed-in user, from a verified Supabase token.

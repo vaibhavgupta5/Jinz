@@ -55,13 +55,22 @@ impl JwtVerifier {
         let (key, alg) = match &self.keys {
             Keys::Secret(k) => (k.clone(), Algorithm::HS256),
             Keys::Jwks(set) => {
-                let kid = header.kid.as_deref().ok_or(AuthError::Invalid)?;
-                let jwk = set.find(kid).ok_or(AuthError::Invalid)?;
+                let kid = header.kid.as_deref().ok_or_else(|| {
+                    tracing::warn!("token rejected: no kid in header");
+                    AuthError::Invalid
+                })?;
+                let jwk = set.find(kid).ok_or_else(|| {
+                    tracing::warn!(kid, "token rejected: kid not in JWKS file (key rotated? re-download supabase/jwks.json)");
+                    AuthError::Invalid
+                })?;
                 let key = DecodingKey::from_jwk(jwk).map_err(|_| AuthError::Invalid)?;
                 // Only asymmetric algorithms are accepted for JWKS keys.
                 match header.alg {
                     Algorithm::RS256 | Algorithm::ES256 | Algorithm::EdDSA => (key, header.alg),
-                    _ => return Err(AuthError::Invalid),
+                    other => {
+                        tracing::warn!(alg = ?other, "token rejected: algorithm not allowed with JWKS");
+                        return Err(AuthError::Invalid);
+                    }
                 }
             }
         };
@@ -70,7 +79,10 @@ impl JwtVerifier {
         v.set_required_spec_claims(&["exp", "sub", "aud"]);
         decode::<Claims>(token, &key, &v)
             .map(|d| d.claims)
-            .map_err(|_| AuthError::Invalid)
+            .map_err(|e| {
+                tracing::warn!(reason = ?e.kind(), alg = ?alg, "token rejected");
+                AuthError::Invalid
+            })
     }
 }
 
