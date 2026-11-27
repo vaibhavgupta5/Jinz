@@ -15,6 +15,8 @@ pub struct AppState {
     pub webhook_secret: Arc<Vec<u8>>,
     /// SIMULATION=true: nothing is sent for real; see sim.rs.
     pub simulate: bool,
+    /// Razorpay (key id, key secret). None means paying is not switched on.
+    pub razorpay: Option<Arc<(String, String)>>,
 }
 
 /// The signed-in user, from a verified Supabase token.

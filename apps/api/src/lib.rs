@@ -1,3 +1,4 @@
+mod agents;
 pub mod automation;
 mod campaigns;
 mod contacts;
@@ -104,6 +105,38 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/orgs/{org_id}/quick-replies/{id}",
             delete(library::delete_quick),
+        )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}/pause",
+            post(campaigns::pause),
+        )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}/resume",
+            post(campaigns::resume),
+        )
+        .route("/agent-templates", get(agents::templates))
+        .route(
+            "/orgs/{org_id}/agents",
+            get(agents::list).post(agents::create),
+        )
+        .route(
+            "/orgs/{org_id}/agents/{id}",
+            put(agents::update).delete(agents::delete),
+        )
+        .route("/orgs/{org_id}/voices", get(agents::voices))
+        .route("/orgs/{org_id}/calls", get(agents::calls))
+        .route(
+            "/orgs/{org_id}/compliance",
+            get(agents::get_compliance).put(agents::put_compliance),
+        )
+        .route("/payments/config", get(settings::payment_config))
+        .route(
+            "/orgs/{org_id}/payments/order",
+            post(settings::create_order),
+        )
+        .route(
+            "/orgs/{org_id}/payments/verify",
+            post(settings::verify_payment),
         )
         .route("/invites/accept", post(orgs::accept_invite))
         .with_state(state)

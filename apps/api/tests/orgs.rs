@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
-const MIGRATIONS: [&str; 7] = [
+const MIGRATIONS: [&str; 8] = [
     include_str!("../../../supabase/tests/prelude.sql"),
     include_str!("../../../supabase/migrations/20260101000001_tenancy.sql"),
     include_str!("../../../supabase/migrations/20260101000002_whatsapp_contacts.sql"),
@@ -22,6 +22,7 @@ const MIGRATIONS: [&str; 7] = [
     include_str!("../../../supabase/migrations/20260101000004_calls_voice_billing.sql"),
     include_str!("../../../supabase/migrations/20260101000005_rls.sql"),
     include_str!("../../../supabase/migrations/20260101000006_rates_seed.sql"),
+    include_str!("../../../supabase/migrations/20260101000007_voices_seed.sql"),
 ];
 
 struct Harness {
@@ -61,6 +62,7 @@ impl Harness {
             master: Arc::new(jinz_crypto::Key::generate()),
             webhook_secret: Arc::new(b"whsec".to_vec()),
             simulate: true,
+            razorpay: Some(Arc::new(("rzp_test_key".into(), "rzp_secret".into()))),
         };
         Some(Harness {
             router: app(state),
@@ -1099,5 +1101,215 @@ async fn simulation_connects_receives_and_sends_without_a_real_phone() {
         .await
         .0,
         400
+    );
+}
+
+#[tokio::test]
+async fn pause_resume_agents_compliance_and_payment_verify() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+
+    // Pause and resume a campaign.
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": "phone\n9876543210\n"})),
+    )
+    .await;
+    let (_, c) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/campaigns"),
+            Some(&tok),
+            Some(json!({"name": "x", "body": "hi", "wa_account_id": acct})),
+        )
+        .await;
+    let cid = c["id"].as_str().unwrap();
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 1_000, "p").await.unwrap();
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/campaigns/{cid}/pause"),
+            Some(&tok),
+            None
+        )
+        .await
+        .0,
+        400,
+        "draft cannot pause"
+    );
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/campaigns/{cid}/launch"),
+        Some(&tok),
+        None,
+    )
+    .await;
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/campaigns/{cid}/pause"),
+            Some(&tok),
+            None
+        )
+        .await
+        .0,
+        200
+    );
+    let sender = jinz_wa::FakeSender::default();
+    let r = jinz_api::engine::run(
+        &db,
+        org_id,
+        cid.parse().unwrap(),
+        &sender,
+        jinz_api::engine::Pacing::Off,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.sent, 0, "paused campaigns send nothing");
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/campaigns/{cid}/resume"),
+            Some(&tok),
+            None
+        )
+        .await
+        .0,
+        200
+    );
+    let r = jinz_api::engine::run(
+        &db,
+        org_id,
+        cid.parse().unwrap(),
+        &sender,
+        jinz_api::engine::Pacing::Off,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.sent, 1);
+
+    // Agents.
+    let body = json!({"name": "Qualifier", "language": "hinglish", "greeting": "Namaste", "instructions": "Be polite", "provider": "gemini"});
+    let (s, a) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/agents"),
+            Some(&tok),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(s, 201);
+    let mut bad = body.clone();
+    bad["provider"] = json!("llama");
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/agents"),
+            Some(&tok),
+            Some(bad)
+        )
+        .await
+        .0,
+        400
+    );
+    let (_, l) = h
+        .call("GET", &format!("/orgs/{org}/agents"), Some(&tok), None)
+        .await;
+    assert_eq!(
+        (
+            l["agents"][0]["provider"].as_str(),
+            l["agents"][0]["has_key"].as_bool()
+        ),
+        (Some("gemini"), Some(false))
+    );
+    h.call(
+        "PUT",
+        &format!("/orgs/{org}/provider-keys/gemini"),
+        Some(&tok),
+        Some(json!({"key": "AIzaDUMMY12345678"})),
+    )
+    .await;
+    let (_, l) = h
+        .call("GET", &format!("/orgs/{org}/agents"), Some(&tok), None)
+        .await;
+    assert_eq!(l["agents"][0]["has_key"], true);
+    assert_eq!(
+        h.call(
+            "PUT",
+            &format!("/orgs/{org}/agents/{}", a["id"].as_str().unwrap()),
+            Some(&tok),
+            Some(body)
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        h.call("GET", &format!("/orgs/{org}/calls"), Some(&tok), None)
+            .await
+            .0,
+        200
+    );
+
+    // Compliance: hours can be stricter than 9-9 but never looser.
+    let ok = json!({"call_start": "10:00", "call_end": "20:00"});
+    assert_eq!(
+        h.call(
+            "PUT",
+            &format!("/orgs/{org}/compliance"),
+            Some(&tok),
+            Some(ok)
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        h.call(
+            "PUT",
+            &format!("/orgs/{org}/compliance"),
+            Some(&tok),
+            Some(json!({"call_start": "07:00", "call_end": "20:00"}))
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        h.call(
+            "PUT",
+            &format!("/orgs/{org}/compliance"),
+            Some(&tok),
+            Some(json!({"call_start": "10:00", "call_end": "23:00"}))
+        )
+        .await
+        .0,
+        400
+    );
+
+    // Payments: a forged signature is refused, a genuine one credits once (GST removed).
+    sqlx::query("insert into payments (org_id, razorpay_order_id, amount_paise) values ($1, 'order_9', 11800)").bind(org_id).execute(&h.pool).await.unwrap();
+    let verify = format!("/orgs/{org}/payments/verify");
+    let forged = json!({"order_id": "order_9", "payment_id": "pay_9", "signature": "deadbeef"});
+    assert_eq!(
+        h.call("POST", &verify, Some(&tok), Some(forged)).await.0,
+        400
+    );
+    let sig = jinz_billing::sign_for_tests(b"rzp_secret", b"order_9|pay_9");
+    let good = json!({"order_id": "order_9", "payment_id": "pay_9", "signature": sig});
+    let before = db.balance(org_id).await.unwrap().balance_paise;
+    let (s, r) = h
+        .call("POST", &verify, Some(&tok), Some(good.clone()))
+        .await;
+    assert_eq!((s, r["credited_paise"].as_i64()), (200, Some(10_000)));
+    h.call("POST", &verify, Some(&tok), Some(good)).await;
+    assert_eq!(
+        db.balance(org_id).await.unwrap().balance_paise,
+        before + 10_000
     );
 }

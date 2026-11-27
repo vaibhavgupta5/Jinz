@@ -181,3 +181,102 @@ pub async fn razorpay_webhook(
     }
     Ok(Json(json!({ "credited": applied })))
 }
+
+#[derive(Deserialize)]
+pub struct OrderBody {
+    amount_rupees: i64,
+}
+
+/// Start a payment. The amount is what the customer pays including GST.
+pub async fn create_order(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path(org): Path<Uuid>,
+    Json(b): Json<OrderBody>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::ManageSettings).await?;
+    let Some(rz) = s.razorpay.clone() else {
+        return Err(ApiError::ServiceUnavailable(
+            "Paying online is not switched on yet.".into(),
+        ));
+    };
+    if !(100..=50_000).contains(&b.amount_rupees) {
+        return Err(ApiError::BadRequest(
+            "Choose an amount between ₹100 and ₹50,000.".into(),
+        ));
+    }
+    let paise = b.amount_rupees * 100;
+    let res = reqwest::Client::new()
+        .post("https://api.razorpay.com/v1/orders")
+        .basic_auth(&rz.0, Some(&rz.1))
+        .json(&json!({ "amount": paise, "currency": "INR", "notes": { "org_id": org } }))
+        .send()
+        .await
+        .map_err(|_| {
+            ApiError::ServiceUnavailable(
+                "We could not reach the payment service. Please try again.".into(),
+            )
+        })?;
+    if !res.status().is_success() {
+        tracing::warn!(status = %res.status(), "razorpay order failed");
+        return Err(ApiError::ServiceUnavailable(
+            "The payment service refused this. Please try again.".into(),
+        ));
+    }
+    let v: Value = res.json().await.map_err(|_| ApiError::Internal)?;
+    let order_id = v["id"].as_str().ok_or(ApiError::Internal)?.to_string();
+    let (_, gst) = jinz_billing::split_gst(jinz_core::money::Paise(paise));
+    sqlx::query("insert into payments (org_id, razorpay_order_id, amount_paise, gst_paise) values ($1,$2,$3,$4)")
+        .bind(org).bind(&order_id).bind(paise).bind(gst.0).execute(&s.db.pool).await.map_err(DbError::from)?;
+    Ok(Json(
+        json!({ "order_id": order_id, "key_id": rz.0, "amount_paise": paise }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct VerifyBody {
+    order_id: String,
+    payment_id: String,
+    signature: String,
+}
+
+/// Called by the browser after checkout. Credits only if the signature is genuine; safe to repeat.
+pub async fn verify_payment(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path(org): Path<Uuid>,
+    Json(b): Json<VerifyBody>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::ManageSettings).await?;
+    let Some(rz) = s.razorpay.clone() else {
+        return Err(ApiError::ServiceUnavailable(
+            "Paying online is not switched on yet.".into(),
+        ));
+    };
+    if !jinz_billing::verify_checkout(rz.1.as_bytes(), &b.order_id, &b.payment_id, &b.signature) {
+        return Err(ApiError::BadRequest(
+            "We could not confirm this payment. If money was taken, it will be added shortly."
+                .into(),
+        ));
+    }
+    let row = sqlx::query(
+        "select amount_paise from payments where org_id = $1 and razorpay_order_id = $2",
+    )
+    .bind(org)
+    .bind(&b.order_id)
+    .fetch_optional(&s.db.pool)
+    .await
+    .map_err(DbError::from)?
+    .ok_or(ApiError::NotFound)?;
+    let (credit, _) =
+        jinz_billing::split_gst(jinz_core::money::Paise(row.get::<i64, _>("amount_paise")));
+    let applied = s.db.topup(org, credit.0, &b.payment_id).await?;
+    sqlx::query("update payments set razorpay_payment_id = $3, status = 'captured' where org_id = $1 and razorpay_order_id = $2").bind(org).bind(&b.order_id).bind(&b.payment_id).execute(&s.db.pool).await.map_err(DbError::from)?;
+    Ok(Json(
+        json!({ "credited_paise": credit.0, "newly_applied": applied }),
+    ))
+}
+
+pub async fn payment_config(State(s): State<AppState>) -> Json<Value> {
+    Json(json!({ "payments_enabled": s.razorpay.is_some() }))
+}

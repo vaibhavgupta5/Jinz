@@ -170,3 +170,54 @@ pub async fn report(
         "messages_failed": r.get::<i64, _>("failed"), "spent_paise": r.get::<i64, _>("spent"),
     })))
 }
+
+async fn set_running(
+    s: &AppState,
+    org: Uuid,
+    id: Uuid,
+    from: &str,
+    to: &str,
+) -> Result<bool, ApiError> {
+    let n = sqlx::query(
+        "update campaigns set status = $4 where id = $1 and org_id = $2 and status = $3",
+    )
+    .bind(id)
+    .bind(org)
+    .bind(from)
+    .bind(to)
+    .execute(&s.db.pool)
+    .await
+    .map_err(jinz_db::DbError::from)?
+    .rows_affected();
+    Ok(n > 0)
+}
+
+pub async fn pause(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::ManageMarketing).await?;
+    if set_running(&s, org, id, "running", "paused").await? {
+        Ok(Json(json!({ "status": "paused" })))
+    } else {
+        Err(ApiError::BadRequest(
+            "Only a running campaign can be paused.".into(),
+        ))
+    }
+}
+
+pub async fn resume(
+    State(s): State<AppState>,
+    AuthUser(c): AuthUser,
+    Path((org, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, ApiError> {
+    s.authorize(org, c.sub, Permission::ManageMarketing).await?;
+    if set_running(&s, org, id, "paused", "running").await? {
+        Ok(Json(json!({ "status": "running" })))
+    } else {
+        Err(ApiError::BadRequest(
+            "Only a paused campaign can be resumed.".into(),
+        ))
+    }
+}

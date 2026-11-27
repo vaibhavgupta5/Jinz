@@ -46,6 +46,13 @@ async fn main() {
         verifier: Arc::new(verifier),
         master: Arc::new(master),
         simulate,
+        razorpay: match (
+            std::env::var("RAZORPAY_KEY_ID"),
+            std::env::var("RAZORPAY_KEY_SECRET"),
+        ) {
+            (Ok(k), Ok(s)) if !k.is_empty() && !s.is_empty() => Some(Arc::new((k, s))),
+            _ => None,
+        },
         webhook_secret: Arc::new(
             std::env::var("RAZORPAY_WEBHOOK_SECRET")
                 .unwrap_or_default()
