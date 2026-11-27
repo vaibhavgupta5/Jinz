@@ -66,10 +66,10 @@ function Section({ path, query, nameLabel, namePlaceholder, help }: { path: stri
           </ul>
         )}
       </div>
-      <form className="h-fit space-y-3 rounded-lg border bg-card p-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+      <form className="h-fit space-y-4 rounded-lg border bg-card p-5" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
         <h2 className="text-sm font-semibold">Add new</h2>
-        <div className="space-y-1.5"><Label htmlFor={`${path}-n`}>{nameLabel}</Label><Input id={`${path}-n`} value={name} onChange={(e) => setName(e.target.value)} placeholder={namePlaceholder} /></div>
-        <div className="space-y-1.5"><Label htmlFor={`${path}-b`}>Message</Label><Textarea id={`${path}-b`} rows={5} value={body} onChange={(e) => setBody(e.target.value)} /></div>
+        <div className="space-y-2"><Label htmlFor={`${path}-n`}>{nameLabel}</Label><Input id={`${path}-n`} value={name} onChange={(e) => setName(e.target.value)} placeholder={namePlaceholder} /></div>
+        <div className="space-y-2"><Label htmlFor={`${path}-b`}>Message</Label><Textarea id={`${path}-b`} rows={5} value={body} onChange={(e) => setBody(e.target.value)} /></div>
         <p className="text-sm text-muted-foreground">{help}</p>
         <Button type="submit" variant="brand" disabled={!name.trim() || !body.trim() || add.isPending}>Save</Button>
       </form>

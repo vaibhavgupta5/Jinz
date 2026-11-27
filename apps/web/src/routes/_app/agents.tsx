@@ -38,7 +38,7 @@ function AgentsPage() {
       <div className="mx-auto max-w-2xl">
         <PageHeader title={form.id ? "Edit agent" : "New agent"} description="Tell the agent who it is, what to say first and how to behave." />
         {!form.id ? (
-          <div className="mb-5 space-y-1.5">
+          <div className="mb-5 space-y-2">
             <Label>Start from a ready-made agent</Label>
             <div className="flex flex-wrap gap-1.5">
               {templates.data?.templates.map((t) => (
@@ -47,21 +47,21 @@ function AgentsPage() {
             </div>
           </div>
         ) : null}
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(form); }}>
-          <div className="space-y-1.5"><Label htmlFor="an">Name</Label><Input id="an" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="Lead qualifier" /></div>
+        <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save.mutate(form); }}>
+          <div className="space-y-2"><Label htmlFor="an">Name</Label><Input id="an" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="Lead qualifier" /></div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5"><Label htmlFor="al">Language</Label>
-              <select id="al" value={form.language} onChange={(e) => set({ language: e.target.value as Agent["language"] })} className="h-9 w-full rounded-md border bg-background px-3 text-sm text-foreground">
+            <div className="space-y-2"><Label htmlFor="al">Language</Label>
+              <select id="al" value={form.language} onChange={(e) => set({ language: e.target.value as Agent["language"] })} className="h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground">
                 <option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="en">English</option>
               </select></div>
-            <div className="space-y-1.5"><Label htmlFor="ap">AI to use</Label>
-              <select id="ap" value={form.provider} onChange={(e) => set({ provider: e.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm text-foreground">
+            <div className="space-y-2"><Label htmlFor="ap">AI to use</Label>
+              <select id="ap" value={form.provider} onChange={(e) => set({ provider: e.target.value })} className="h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground">
                 {Object.entries(providerName).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select></div>
           </div>
-          <div className="space-y-1.5"><Label htmlFor="ag">What it says first</Label><Textarea id="ag" rows={2} value={form.greeting} onChange={(e) => set({ greeting: e.target.value })} /><p className="text-sm text-muted-foreground">Use {"{name:ji}"} to say their name.</p></div>
-          <div className="space-y-1.5"><Label htmlFor="ai">How it should behave</Label><Textarea id="ai" rows={6} value={form.instructions} onChange={(e) => set({ instructions: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label htmlFor="ak">What it should know (optional)</Label><Textarea id="ak" rows={4} value={form.knowledge} onChange={(e) => set({ knowledge: e.target.value })} placeholder="Prices, timings, address, common questions…" /></div>
+          <div className="space-y-2"><Label htmlFor="ag">What it says first</Label><Textarea id="ag" rows={2} value={form.greeting} onChange={(e) => set({ greeting: e.target.value })} /><p className="text-sm text-muted-foreground">Use {"{name:ji}"} to say their name.</p></div>
+          <div className="space-y-2"><Label htmlFor="ai">How it should behave</Label><Textarea id="ai" rows={6} value={form.instructions} onChange={(e) => set({ instructions: e.target.value })} /></div>
+          <div className="space-y-2"><Label htmlFor="ak">What it should know (optional)</Label><Textarea id="ak" rows={4} value={form.knowledge} onChange={(e) => set({ knowledge: e.target.value })} placeholder="Prices, timings, address, common questions…" /></div>
           <div className="flex justify-end gap-2 border-t pt-4">
             <Button type="button" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
             <Button type="submit" variant="brand" disabled={save.isPending}>Save agent</Button>

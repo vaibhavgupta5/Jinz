@@ -79,8 +79,8 @@ function NewCampaign() {
       </ol>
 
       {step === 0 ? (
-        <section className="space-y-5" aria-label="Who">
-          <div className="space-y-1.5">
+        <section className="space-y-6" aria-label="Who">
+          <div className="space-y-2">
             <Label htmlFor="cname">Campaign name</Label>
             <Input id="cname" value={name} onChange={(e) => setName(e.target.value)} placeholder="Diwali offer" />
             <p className="text-sm text-muted-foreground">Only you see this.</p>
@@ -102,9 +102,9 @@ function NewCampaign() {
 
       {step === 1 ? (
         <section className="grid gap-6 md:grid-cols-2" aria-label="Message">
-          <div className="space-y-3">
+          <div className="space-y-5">
             {(templates.data?.items.length ?? 0) > 0 ? (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label>Start from a saved message</Label>
                 <div className="flex flex-wrap gap-1.5">
                   {templates.data?.items.map((t) => (
@@ -113,7 +113,7 @@ function NewCampaign() {
                 </div>
               </div>
             ) : null}
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="body">Message</Label>
               <Textarea id="body" rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
             </div>
@@ -134,13 +134,13 @@ function NewCampaign() {
       ) : null}
 
       {step === 2 ? (
-        <section className="space-y-5" aria-label="Review">
-          <div className="space-y-1.5">
+        <section className="space-y-6" aria-label="Review">
+          <div className="space-y-2">
             <Label htmlFor="acct">Send from</Label>
             {usable.length === 0 ? (
               <p className="text-sm text-destructive" role="alert">You have no connected WhatsApp number. <Link to="/settings" className="underline underline-offset-4">Connect one in Settings.</Link></p>
             ) : (
-              <select id="acct" value={account?.id} onChange={(e) => setAccountId(e.target.value)} className="h-9 w-full rounded-md border bg-background px-3 text-sm text-foreground">
+              <select id="acct" value={account?.id} onChange={(e) => setAccountId(e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground">
                 {usable.map((a) => <option key={a.id} value={a.id}>{a.display_name ?? "WhatsApp"} {a.phone_e164 ? `· ${a.phone_e164}` : ""}</option>)}
               </select>
             )}

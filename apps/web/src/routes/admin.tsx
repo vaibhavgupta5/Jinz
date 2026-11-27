@@ -73,9 +73,9 @@ function Gate({ onIn }: { onIn: () => void }) {
             <p className="text-sm text-muted-foreground">For Jinz staff only.</p>
           </div>
         </div>
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="apw">Admin password</Label>
-          <Input id="apw" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="h-10" />
+          <Input id="apw" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         {error ? <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
         <Button type="submit" size="lg" className="w-full" disabled={busy || !password}>{busy ? "Checking…" : "Open admin"}</Button>
@@ -169,19 +169,19 @@ function CreditDialog({ org, onClose }: { org: Org | null; onClose: () => void }
           <DialogTitle>{sign === 1 ? "Add credits" : "Remove credits"} for {org?.name}</DialogTitle>
           <DialogDescription>Current balance {org ? formatPaise(org.balance_paise) : ""}. The client sees the change straight away.</DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(); }}>
+        <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(); }}>
           <div role="group" aria-label="Add or remove" className="grid grid-cols-2 rounded-lg bg-muted p-1 text-sm">
             {([[1, "Add"], [-1, "Remove"]] as const).map(([v, l]) => (
               <button key={l} type="button" aria-pressed={sign === v} onClick={() => setSign(v)} className={cn("rounded-md py-1.5 font-medium transition-colors", sign === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{l}</button>
             ))}
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="amt">Amount in rupees</Label>
-            <Input id="amt" type="number" inputMode="numeric" min={1} max={100000} step={1} value={rupees} onChange={(e) => setRupees(e.target.value)} placeholder="1000" className="h-10" />
+            <Input id="amt" type="number" inputMode="numeric" min={1} max={100000} step={1} value={rupees} onChange={(e) => setRupees(e.target.value)} placeholder="1000" />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="note">Reason or payment reference</Label>
-            <Input id="note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="UPI ref 4821, paid on 28 Nov" className="h-10" />
+            <Input id="note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="UPI ref 4821, paid on 28 Nov" />
           </div>
           {valid ? <p className="tabular rounded-md bg-muted px-3 py-2 text-sm">New balance will be <strong>{formatPaise(after)}</strong>{after < 0 ? " (not allowed)" : ""}.</p> : null}
           <Button type="submit" variant="brand" size="lg" className="w-full" disabled={!valid || after < 0 || save.isPending}>{save.isPending ? "Saving…" : sign === 1 ? "Add credits" : "Remove credits"}</Button>

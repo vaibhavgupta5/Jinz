@@ -95,7 +95,7 @@ function Numbers() {
         </ul>
       ) : null}
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) add.mutate(); }}>
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="wname">Add a number</Label>
           <Input id="wname" value={name} onChange={(e) => setName(e.target.value)} placeholder="A name, like Sales" className="w-64" />
         </div>
@@ -223,8 +223,8 @@ function Team() {
         ))}
       </ul>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) invite.mutate(); }}>
-        <div className="space-y-1.5"><Label htmlFor="iem">Invite by email</Label><Input id="iem" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" className="w-64" /></div>
-        <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm text-foreground">
+        <div className="space-y-2"><Label htmlFor="iem">Invite by email</Label><Input id="iem" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" className="w-64" /></div>
+        <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} className="h-10 rounded-md border bg-background px-2 text-sm text-foreground">
           {["admin", "marketer", "agent"].map((r) => <option key={r} value={r}>{labels[r]}</option>)}
         </select>
         <Button type="submit" variant="outline" disabled={!email.trim() || invite.isPending}>Create invite link</Button>
@@ -246,17 +246,17 @@ function CallingRules() {
     onError: (e) => toast.error((e as Error).message),
   });
   const field = (k: string, label: string, ph = "") => (
-    <div className="space-y-1.5"><Label htmlFor={`c-${k}`}>{label}</Label><Input id={`c-${k}`} value={v[k] ?? ""} onChange={(e) => set(k, e.target.value)} placeholder={ph} /></div>
+    <div className="space-y-2"><Label htmlFor={`c-${k}`}>{label}</Label><Input id={`c-${k}`} value={v[k] ?? ""} onChange={(e) => set(k, e.target.value)} placeholder={ph} /></div>
   );
   return (
     <SettingsSection id="calling" title="Calling rules" description="Indian rules limit marketing calls. Fill in your business details and the hours you are allowed to call. Calls outside 9:00 AM to 9:00 PM are never allowed.">
-      <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <form className="grid gap-x-4 gap-y-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         {field("legal_name", "Registered business name")}
         {field("gstin", "GST number")}
         {field("dlt_entity_id", "DLT entity ID", "From your telecom DLT registration")}
         {field("address", "Business address")}
-        <div className="space-y-1.5"><Label htmlFor="c-s">Call from</Label><Input id="c-s" type="time" value={v.call_start ?? "09:00"} onChange={(e) => set("call_start", e.target.value)} /></div>
-        <div className="space-y-1.5"><Label htmlFor="c-e">Call until</Label><Input id="c-e" type="time" value={v.call_end ?? "21:00"} onChange={(e) => set("call_end", e.target.value)} /></div>
+        <div className="space-y-2"><Label htmlFor="c-s">Call from</Label><Input id="c-s" type="time" value={v.call_start ?? "09:00"} onChange={(e) => set("call_start", e.target.value)} /></div>
+        <div className="space-y-2"><Label htmlFor="c-e">Call until</Label><Input id="c-e" type="time" value={v.call_end ?? "21:00"} onChange={(e) => set("call_end", e.target.value)} /></div>
         <div className="sm:col-span-2 flex items-center gap-3">
           <Button type="submit" variant="brand" disabled={save.isPending}>Save</Button>
           <span className="text-sm text-muted-foreground">Status: {v.status === "submitted" ? "details added" : "details missing"}</span>

@@ -45,7 +45,7 @@ function Billing() {
   return (
     <>
       <PageHeader title="Credits" description="Credits pay for messages and calls. You only pay for what is used." />
-      <div className="max-w-xl space-y-4">
+      <div className="max-w-xl space-y-6">
         <dl className="divide-y rounded-lg border bg-card text-sm">
           <div className="flex justify-between px-4 py-3"><dt className="text-muted-foreground">Available</dt><dd className="tabular text-lg font-semibold">{b ? formatPaise(b.available_paise) : "…"}</dd></div>
           <div className="flex justify-between px-4 py-3"><dt className="text-muted-foreground">Reserved for running campaigns</dt><dd className="tabular font-medium">{b ? formatPaise(b.held_paise) : "…"}</dd></div>
@@ -54,8 +54,8 @@ function Billing() {
         <div className="rounded-lg border bg-card p-4">
           <h2 className="text-sm font-semibold">Add credits</h2>
           {cfg.data?.payments_enabled ? (
-            <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); pay(); }}>
-              <div className="space-y-1.5">
+            <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); pay(); }}>
+              <div className="space-y-2">
                 <Label htmlFor="amt">Amount to pay (₹, includes 18% GST)</Label>
                 <Input id="amt" type="number" min={100} max={50000} step={100} value={rupees} onChange={(e) => setRupees(e.target.value)} className="w-40" />
               </div>
@@ -64,7 +64,7 @@ function Billing() {
             </form>
           ) : (
             <>
-              <p className="mt-1 text-sm text-muted-foreground">Paying online is not switched on yet, because the payment account is not connected. Reserved credits are returned automatically if a campaign stops early.</p>
+              <p className="mt-2 text-sm text-muted-foreground">Paying online is not switched on yet, because the payment account is not connected. Reserved credits are returned automatically if a campaign stops early.</p>
               <Button className="mt-3" variant="brand" disabled>Pay with UPI or card</Button>
             </>
           )}

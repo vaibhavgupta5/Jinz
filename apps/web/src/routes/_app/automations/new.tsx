@@ -36,12 +36,12 @@ function NewAutomation() {
     <div className="mx-auto max-w-2xl">
       <PageHeader title="New automation" description="Say when it starts, then what we should do." />
       <div className="space-y-6">
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="aname">Name</Label>
           <Input id="aname" value={name} onChange={(e) => setName(e.target.value)} placeholder="Price reply" />
         </div>
 
-        <section className="space-y-3 rounded-lg border bg-card p-4" aria-label="When">
+        <section className="space-y-4 rounded-lg border bg-card p-5" aria-label="When">
           <h2 className="text-sm font-semibold">When this happens</h2>
           <div className="flex gap-2">
             {([["keyword", "Someone writes a word"], ["new_contact", "A new person messages"]] as const).map(([k, label]) => (
@@ -49,7 +49,7 @@ function NewAutomation() {
             ))}
           </div>
           {kind === "keyword" ? (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="words">Words to listen for</Label>
               <Input id="words" value={words} onChange={(e) => setWords(e.target.value)} />
               <p className="text-sm text-muted-foreground">Separate with commas. Capital letters do not matter.</p>

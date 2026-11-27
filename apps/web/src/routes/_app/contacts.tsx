@@ -107,13 +107,13 @@ function ImportDialog() {
           <DialogTitle>Upload contacts</DialogTitle>
           <DialogDescription>Choose a CSV file. It needs a column named phone or mobile. Other columns like name, email and tags are picked up too.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-1.5">
+        <div className="space-y-5">
+          <div className="space-y-2">
             <Label htmlFor="csvfile">CSV file</Label>
             <Input id="csvfile" type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; setFileName(f?.name ?? ""); setCsv((await f?.text()) ?? ""); setResult(null); }} />
             {fileName ? <p className="text-xs text-muted-foreground">{fileName}</p> : null}
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="tag">Tag everyone with (optional)</Label>
             <Input id="tag" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Diwali leads" />
           </div>

@@ -80,22 +80,22 @@ function Login() {
       <h1 className="text-2xl font-semibold tracking-tight">
         {mode === "login" ? "Welcome back" : mode === "signup" ? "Start sending in minutes" : "Reset your password"}
       </h1>
-      <p className="mt-1.5 text-sm text-muted-foreground">
+      <p className="mt-2 text-sm text-muted-foreground">
         {mode === "login" ? "Log in to your workspace." : mode === "signup" ? "Create your account in a minute." : "Enter your email and we will send you a link."}
       </p>
-      <form className="mt-6 space-y-4" onSubmit={submit} noValidate={false}>
-        <div className="space-y-1.5">
+      <form className="mt-8 space-y-6" onSubmit={submit} noValidate={false}>
+        <div className="space-y-2">
           <Label htmlFor="email">Work email</Label>
-          <Input id="email" type="email" inputMode="email" autoComplete="email" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className="h-10" />
+          <Input id="email" type="email" inputMode="email" autoComplete="email" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
         </div>
         {mode !== "forgot" ? (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label htmlFor="password">Password</Label>
               {mode === "login" ? <button type="button" onClick={() => switchTo("forgot")} className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Forgot password?</button> : null}
             </div>
             <div className="relative">
-              <Input id="password" type={show ? "text" : "password"} required minLength={8} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="h-10 pr-10" />
+              <Input id="password" type={show ? "text" : "password"} required minLength={8} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="pr-10" />
               <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show}
                 className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground transition-colors hover:text-foreground">
                 {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
