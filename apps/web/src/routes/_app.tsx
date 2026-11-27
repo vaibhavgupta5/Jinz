@@ -15,6 +15,12 @@ export const Route = createFileRoute("/_app")({
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (!data.session) throw redirect({ to: "/login" });
+    let token: string | null = null;
+    try { token = localStorage.getItem("jinz-invite"); } catch { /* ignore */ }
+    if (token) {
+      try { await api("/invites/accept", { method: "POST", body: { token } }); } catch { /* invalid or already used: continue without it */ }
+      try { localStorage.removeItem("jinz-invite"); } catch { /* ignore */ }
+    }
     const me = await api<Me>("/me");
     if (me.orgs.length === 0) throw redirect({ to: "/onboarding" });
     setCurrentOrg(me.orgs[0].id);

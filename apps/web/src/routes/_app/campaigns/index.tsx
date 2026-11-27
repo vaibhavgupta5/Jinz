@@ -20,7 +20,7 @@ function CampaignsPage() {
     refetchInterval: 5000,
   });
   const act = useMutation({
-    mutationFn: ({ id, what }: { id: string; what: "launch" | "stop" }) => api(orgPath(`/campaigns/${id}/${what}`), { method: "POST" }),
+    mutationFn: ({ id, what }: { id: string; what: "launch" | "stop" | "pause" | "resume" }) => api(orgPath(`/campaigns/${id}/${what}`), { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["campaigns"] }),
     onError: (e) => toast.error((e as Error).message),
   });
@@ -61,7 +61,9 @@ function CampaignsPage() {
                 <TableCell className="text-right tabular-nums">{formatPaise(c.status === "draft" ? c.estimate_paise : c.spent_paise)}</TableCell>
                 <TableCell className="text-right">
                   {c.status === "draft" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "launch" })}>Start</Button> : null}
-                  {c.status === "running" ? <Button size="sm" variant="outline" onClick={() => act.mutate({ id: c.id, what: "stop" })}>Stop</Button> : null}
+                  {c.status === "running" ? <Button size="sm" variant="outline" onClick={() => act.mutate({ id: c.id, what: "pause" })}>Pause</Button> : null}
+                  {c.status === "paused" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "resume" })}>Resume</Button> : null}
+                  {c.status === "running" || c.status === "paused" ? <Button size="sm" variant="ghost" onClick={() => confirm("Stop this campaign for good? Messages not yet sent will not be sent.") && act.mutate({ id: c.id, what: "stop" })}>Stop</Button> : null}
                 </TableCell>
               </TableRow>
             ))}
@@ -76,6 +78,7 @@ function statusTone(status: string): { tone: Tone; label: string } {
   switch (status) {
     case "running": return { tone: "success", label: "Sending" };
     case "completed": return { tone: "neutral", label: "Finished" };
+    case "paused": return { tone: "warning", label: "Paused" };
     case "stopped": return { tone: "warning", label: "Stopped" };
     case "failed": return { tone: "danger", label: "Failed" };
     default: return { tone: "info", label: "Draft" };

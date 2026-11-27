@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/login")({
+  validateSearch: (s: Record<string, unknown>): { invite?: string } => (typeof s.invite === "string" ? { invite: s.invite } : {}),
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (data.session) throw redirect({ to: "/" });
@@ -23,6 +24,9 @@ function friendly(message: string): string {
 }
 
 function Login() {
+  const { invite } = Route.useSearch();
+  // Keep the invite through sign-up and email confirmation; the app accepts it after login.
+  if (invite) { try { localStorage.setItem("jinz-invite", invite); } catch { /* storage blocked: invite link must be reopened after login */ } }
   const navigate = useNavigate();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");

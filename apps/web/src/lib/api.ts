@@ -105,3 +105,7 @@ export function timeAgo(iso: string | null): string {
   if (mins < 60 * 24) return `${Math.floor(mins / 60)}h`;
   return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }).format(new Date(iso));
 }
+
+export type Agent = { id: string; name: string; language: "hi" | "en" | "hinglish"; greeting: string; instructions: string; knowledge: string; provider: string; model: string | null; voice_id: string | null; version: number; has_key: boolean };
+export type CallRow = { id: string; direction: string; from: string | null; to: string | null; handled_by: string | null; status: string; duration_sec: number | null; summary: string | null; outcome: string | null; cost_paise: number; created_at: string };
+export type Member = { user_id: string; email: string | null; role: string; status: string };
