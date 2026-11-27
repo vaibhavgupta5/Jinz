@@ -10,9 +10,15 @@ import { api, orgPath, q, type Automation } from "@/lib/api";
 
 export const Route = createFileRoute("/_app/automations/")({ component: AutomationsPage });
 
+function span(m: number): string {
+  if (m % 1440 === 0) return `${m / 1440} ${m === 1440 ? "day" : "days"}`;
+  if (m % 60 === 0) return `${m / 60} ${m === 60 ? "hour" : "hours"}`;
+  return `${m} min`;
+}
+
 export function describe(a: Pick<Automation, "trigger" | "steps">): string {
   const when = a.trigger.type === "keyword" ? `Someone writes "${(a.trigger.words ?? []).join('" or "')}"` : "A new person messages you";
-  const what = a.steps.map((s) => (s.type === "send" ? "send a message" : s.type === "wait" ? `wait ${s.minutes} min` : `tag "${s.tag}"`)).join(", then ");
+  const what = a.steps.map((s) => (s.type === "send" ? "send a message" : s.type === "wait" ? `wait ${span(s.minutes ?? 0)}` : `tag "${s.tag}"`)).join(", then ");
   return `${when} → ${what}`;
 }
 

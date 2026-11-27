@@ -34,8 +34,13 @@ export function CommandPalette() {
         setOpen((o) => !o);
       }
     };
+    const toggle = () => setOpen((o) => !o);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("jinz:palette", toggle);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("jinz:palette", toggle);
+    };
   }, []);
 
   return (

@@ -1,5 +1,6 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { AuthLayout } from "@/components/app/auth-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,21 +37,17 @@ function Onboarding() {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center p-4">
-      <form className="w-full max-w-sm space-y-4 rounded-lg border bg-card p-6" onSubmit={submit}>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Name your workspace</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Usually your business or agency name.</p>
-        </div>
+    <AuthLayout>
+      <h1 className="text-2xl font-semibold tracking-tight">Name your workspace</h1>
+      <p className="mt-1.5 text-sm text-muted-foreground">Usually your business or agency name. You can invite your team next.</p>
+      <form className="mt-6 space-y-4" onSubmit={submit}>
         <div className="space-y-1.5">
           <Label htmlFor="name">Workspace name</Label>
-          <Input id="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Ads" />
+          <Input id="name" required maxLength={80} autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Ads" className="h-10" />
         </div>
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        <Button type="submit" variant="brand" className="w-full" disabled={busy || !name.trim()}>
-          Continue
-        </Button>
+        {error ? <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
+        <Button type="submit" variant="brand" size="lg" className="w-full" disabled={busy || !name.trim()}>{busy ? "Creating…" : "Create workspace"}</Button>
       </form>
-    </div>
+    </AuthLayout>
   );
 }

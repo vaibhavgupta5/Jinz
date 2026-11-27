@@ -42,6 +42,7 @@ const routes: [RegExp, (m: RegExpMatchArray) => unknown][] = [
     { id: "a2", display_name: "Support", phone_e164: null, status: "pending_qr", speed_preset: "safe", daily_cap: 300, health_score: 100 },
   ] })],
   [/\/conversations\/[^/]+\/messages$/, () => ({ messages })],
+  [/\/contacts\/[^/]+\/notes$/, () => ({ notes: [{ id: "n1", body: "Interested in the annual plan. Follow up Friday.", created_at: iso(90) }] })],
   [/\/conversations(\?|$)/, () => ({ conversations })],
   [/\/contacts(\?|$)/, () => ({ contacts, next: null })],
   [/\/campaigns$/, () => ({ campaigns })],

@@ -3,7 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, Clock, Inbox as InboxIcon, Send, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { EmptyState } from "@/components/app/empty-state";
+import { AvatarInitial } from "@/components/app/avatar-initial";
+import { StatusBadge } from "@/components/app/status-badge";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,7 +38,7 @@ function InboxPage() {
   return (
     <div className="flex h-[calc(100svh-7.5rem)] min-h-96 flex-col">
       <PageHeader title="Inbox" description="Every WhatsApp chat your team handles, in one place." />
-      <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border bg-card md:grid-cols-[20rem_1fr]">
+      <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border bg-card md:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_17rem]">
         <aside className={cn("flex min-h-0 flex-col border-r", current && "max-md:hidden")} aria-label="Conversations">
           <div className="space-y-2 border-b p-3">
             <div className="flex gap-1 rounded-md bg-muted p-0.5 text-sm" role="tablist">
@@ -60,19 +61,23 @@ function InboxPage() {
               <li key={c.id}>
                 <button
                   onClick={() => setSelected(c.id)}
-                  className={cn("flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60", selected === c.id && "bg-accent")}
+                  aria-current={selected === c.id ? "true" : undefined}
+                  className={cn("flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60", selected === c.id && "bg-accent")}
                 >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className={cn("truncate text-sm", c.unread_count > 0 ? "font-semibold" : "font-medium")}>{nameOf(c)}</span>
-                    <span className="tabular shrink-0 text-xs text-muted-foreground">{timeAgo(c.last_message_at)}</span>
-                  </span>
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm text-muted-foreground">{c.preview ?? "No messages yet"}</span>
-                    {c.unread_count > 0 ? (
-                      <span className="tabular flex size-5 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-medium text-brand-foreground" aria-label={`${c.unread_count} unread`}>
-                        {c.unread_count}
-                      </span>
-                    ) : null}
+                  <AvatarInitial name={nameOf(c)} className="mt-0.5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className={cn("truncate text-sm", c.unread_count > 0 ? "font-semibold" : "font-medium")}>{nameOf(c)}</span>
+                      <span className="tabular shrink-0 text-xs text-muted-foreground">{timeAgo(c.last_message_at)}</span>
+                    </span>
+                    <span className="mt-0.5 flex items-center justify-between gap-2">
+                      <span className={cn("truncate text-sm", c.unread_count > 0 ? "text-foreground" : "text-muted-foreground")}>{c.preview ?? "No messages yet"}</span>
+                      {c.unread_count > 0 ? (
+                        <span className="tabular flex min-w-5 shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-medium text-brand-foreground" aria-label={`${c.unread_count} unread`}>
+                          {c.unread_count}
+                        </span>
+                      ) : null}
+                    </span>
                   </span>
                 </button>
               </li>
@@ -84,12 +89,17 @@ function InboxPage() {
             ) : null}
           </ul>
         </aside>
-        <section className={cn("min-h-0", !current && "max-md:hidden")} aria-label="Chat">
+        <section className={cn("min-h-0 xl:col-span-2 xl:grid xl:grid-cols-subgrid", !current && "max-md:hidden")} aria-label="Chat">
           {current ? (
-            <Thread key={current.id} conv={current} onBack={() => setSelected(null)} />
+            <>
+              <Thread key={current.id} conv={current} onBack={() => setSelected(null)} />
+              <Details key={`d-${current.id}`} conv={current} />
+            </>
           ) : (
-            <div className="flex h-full items-center justify-center p-6">
-              <EmptyState icon={InboxIcon} title="Pick a chat" description="Choose a conversation on the left to read it and reply." />
+            <div className="flex h-full flex-col items-center xl:col-span-2 justify-center gap-2 p-6 text-center">
+              <InboxIcon className="size-8 text-muted-foreground/60" aria-hidden />
+              <p className="text-sm font-medium">Pick a chat</p>
+              <p className="max-w-xs text-sm text-muted-foreground">Choose a conversation on the left to read it and reply.</p>
             </div>
           )}
         </section>
@@ -116,7 +126,9 @@ function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
   });
   const quick = useQuery(q.quick());
   const messages = msgs.data?.messages ?? [];
-  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages.length]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "end" });
+  }, [messages.length]);
 
   const send = useMutation({
     mutationFn: () => api(orgPath(`/conversations/${conv.id}/messages`), { method: "POST", body: { body: text } }),
@@ -189,5 +201,48 @@ function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
         )}
       </footer>
     </div>
+  );
+}
+
+function Details({ conv }: { conv: Conversation }) {
+  const qc = useQueryClient();
+  const [note, setNote] = useState("");
+  const notes = useQuery({
+    queryKey: ["notes", conv.contact_id],
+    queryFn: () => api<{ notes: { id: string; body: string; created_at: string }[] }>(orgPath(`/contacts/${conv.contact_id}/notes`)),
+  });
+  const add = useMutation({
+    mutationFn: () => api(orgPath(`/contacts/${conv.contact_id}/notes`), { method: "POST", body: { body: note } }),
+    onSuccess: () => { setNote(""); qc.invalidateQueries({ queryKey: ["notes", conv.contact_id] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const consent = { opted_in: { tone: "success", label: "Agreed to messages" }, opted_out: { tone: "danger", label: "Opted out" }, unknown: { tone: "neutral", label: "Permission not recorded" } } as const;
+  return (
+    <aside aria-label="Contact details" className="hidden min-h-0 flex-col overflow-y-auto border-l xl:flex">
+      <div className="flex flex-col items-center gap-2 border-b px-4 py-6 text-center">
+        <AvatarInitial name={nameOf(conv)} className="size-14 text-lg" />
+        <div>
+          <p className="text-sm font-semibold">{nameOf(conv)}</p>
+          <p className="tabular text-sm text-muted-foreground">{maskPhone(conv.phone_e164)}</p>
+        </div>
+        <StatusBadge {...consent[conv.wa_consent]} />
+      </div>
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <h3 className="text-sm font-semibold">Private notes</h3>
+        <p className="-mt-2 text-xs text-muted-foreground">Only your team sees these.</p>
+        <form onSubmit={(e) => { e.preventDefault(); if (note.trim()) add.mutate(); }} className="space-y-2">
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Add a note…" aria-label="Add a note" className="resize-none" />
+          <Button type="submit" size="sm" variant="outline" disabled={!note.trim() || add.isPending}>Save note</Button>
+        </form>
+        <ul className="space-y-2">
+          {(notes.data?.notes ?? []).map((n) => (
+            <li key={n.id} className="rounded-md bg-muted/60 px-3 py-2 text-sm">
+              <p className="whitespace-pre-wrap break-words">{n.body}</p>
+              <p className="tabular mt-1 text-xs text-muted-foreground">{formatIST(n.created_at)}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </aside>
   );
 }

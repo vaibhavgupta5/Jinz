@@ -41,32 +41,47 @@ function CampaignsPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
+              <TableHead>Campaign</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead className="w-56">Progress</TableHead>
               <TableHead className="text-right">Sent</TableHead>
               <TableHead className="text-right">Failed</TableHead>
-              <TableHead className="text-right">Waiting</TableHead>
               <TableHead className="text-right">Cost</TableHead>
-              <TableHead />
+              <TableHead><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((c) => (
-              <TableRow key={c.id}>
-                <TableCell className="font-medium">{c.name}</TableCell>
-                <TableCell><StatusBadge {...statusTone(c.status)} /></TableCell>
-                <TableCell className="text-right tabular-nums">{c.sent}</TableCell>
-                <TableCell className="text-right tabular-nums">{c.failed}</TableCell>
-                <TableCell className="text-right tabular-nums">{c.pending}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPaise(c.status === "draft" ? c.estimate_paise : c.spent_paise)}</TableCell>
-                <TableCell className="text-right">
-                  {c.status === "draft" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "launch" })}>Start</Button> : null}
-                  {c.status === "running" ? <Button size="sm" variant="outline" onClick={() => act.mutate({ id: c.id, what: "pause" })}>Pause</Button> : null}
-                  {c.status === "paused" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "resume" })}>Resume</Button> : null}
-                  {c.status === "running" || c.status === "paused" ? <Button size="sm" variant="ghost" onClick={() => confirm("Stop this campaign for good? Messages not yet sent will not be sent.") && act.mutate({ id: c.id, what: "stop" })}>Stop</Button> : null}
-                </TableCell>
-              </TableRow>
-            ))}
+            {rows.map((c) => {
+              const total = c.sent + c.failed + c.pending;
+              return (
+                <TableRow key={c.id}>
+                  <TableCell className="font-medium">{c.name}</TableCell>
+                  <TableCell><StatusBadge {...statusTone(c.status)} /></TableCell>
+                  <TableCell>
+                    {total > 0 ? (
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-1.5 w-32 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${c.sent} sent, ${c.failed} failed, ${c.pending} waiting`}>
+                          <span className="bg-brand" style={{ width: `${(c.sent / total) * 100}%` }} />
+                          <span className="bg-destructive" style={{ width: `${(c.failed / total) * 100}%` }} />
+                        </div>
+                        <span className="tabular text-xs text-muted-foreground">{Math.round(((c.sent + c.failed) / total) * 100)}%</span>
+                      </div>
+                    ) : <span className="text-muted-foreground">—</span>}
+                  </TableCell>
+                  <TableCell className="tabular text-right">{c.sent}</TableCell>
+                  <TableCell className="tabular text-right">{c.failed}</TableCell>
+                  <TableCell className="tabular text-right">{formatPaise(c.status === "draft" ? c.estimate_paise : c.spent_paise)}{c.status === "draft" ? <span className="text-muted-foreground"> est.</span> : null}</TableCell>
+                  <TableCell className="text-right">
+                    <span className="inline-flex gap-1">
+                      {c.status === "draft" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "launch" })}>Start</Button> : null}
+                      {c.status === "running" ? <Button size="sm" variant="outline" onClick={() => act.mutate({ id: c.id, what: "pause" })}>Pause</Button> : null}
+                      {c.status === "paused" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "resume" })}>Resume</Button> : null}
+                      {c.status === "running" || c.status === "paused" ? <Button size="sm" variant="ghost" onClick={() => confirm("Stop this campaign for good? Messages not yet sent will not be sent.") && act.mutate({ id: c.id, what: "stop" })}>Stop</Button> : null}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

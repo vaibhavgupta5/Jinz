@@ -2,6 +2,9 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SettingsSection } from "@/components/app/settings-section";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { StatusBadge, type Tone } from "@/components/app/status-badge";
@@ -12,15 +15,26 @@ import { api, orgPath, q, type Member, type WaAccount } from "@/lib/api";
 
 export const Route = createFileRoute("/_app/settings/")({ component: SettingsPage });
 
+const nav = [["numbers", "WhatsApp numbers"], ["team", "Team"], ["calling", "Calling rules"], ["ai-keys", "AI keys"]] as const;
+
 function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" description="Your WhatsApp numbers, team, calling rules and AI keys." />
-      <div className="space-y-10">
-        <Numbers />
-        <Team />
-        <CallingRules />
-        <AiKeys />
+      <div className="grid gap-10 lg:grid-cols-[11rem_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="hidden lg:block">
+          <ul className="sticky top-24 space-y-0.5 text-sm">
+            {nav.map(([id, label]) => (
+              <li key={id}><a href={`#${id}`} className="block rounded-md px-3 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">{label}</a></li>
+            ))}
+          </ul>
+        </nav>
+        <div>
+          <Numbers />
+          <Team />
+          <CallingRules />
+          <AiKeys />
+        </div>
       </div>
     </>
   );
@@ -37,37 +51,32 @@ const accountStatus: Record<string, { tone: Tone; label: string }> = {
 function Numbers() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
-  const config = useQuery(q.config());
+  const [connecting, setConnecting] = useState<WaAccount | null>(null);
   const list = useQuery(q.accounts());
   const refresh = () => qc.invalidateQueries({ queryKey: ["accounts"] });
   const add = useMutation({
-    mutationFn: () => api(orgPath("/wa-accounts"), { method: "POST", body: { display_name: name } }),
+    mutationFn: () => api<{ id: string }>(orgPath("/wa-accounts"), { method: "POST", body: { display_name: name } }),
     onSuccess: () => { setName(""); refresh(); },
-    onError: (e) => toast.error((e as Error).message),
-  });
-  const connect = useMutation({
-    mutationFn: (id: string) => api(orgPath(`/wa-accounts/${id}/${config.data?.simulation ? "sim-connect" : "qr"}`), config.data?.simulation ? { method: "POST" } : {}),
-    onSuccess: refresh,
     onError: (e) => toast.error((e as Error).message),
   });
   const speed = useMutation({
     mutationFn: ({ id, preset }: { id: string; preset: string }) => api(orgPath(`/wa-accounts/${id}`), { method: "PATCH", body: { speed_preset: preset } }),
     onSuccess: refresh,
   });
+  const logout = useMutation({
+    mutationFn: (id: string) => api(orgPath(`/wa-accounts/${id}/logout`), { method: "POST" }),
+    onSuccess: () => { refresh(); toast.success("Disconnecting this number"); },
+  });
   const accounts = list.data?.accounts ?? [];
   return (
-    <section aria-labelledby="wa-title" className="space-y-3">
-      <div>
-        <h2 id="wa-title" className="text-base font-semibold">WhatsApp numbers</h2>
-        <p className="text-sm text-muted-foreground">Connect a number by scanning a QR code, like WhatsApp Web. WhatsApp can block numbers that send too much, so use a number you can afford to lose and keep the speed on Safe.</p>
-      </div>
+    <SettingsSection id="numbers" title="WhatsApp numbers" description="Link a number by scanning a QR code, like WhatsApp Web. WhatsApp can block numbers that send too much, so use a number you can afford to lose and keep the speed on Safe.">
       {accounts.length > 0 ? (
-        <ul className="divide-y rounded-lg border bg-card">
+        <ul className="divide-y overflow-hidden rounded-lg border bg-card">
           {accounts.map((a: WaAccount) => (
             <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{a.display_name ?? "WhatsApp"}</p>
-                <p className="tabular text-sm text-muted-foreground">{a.phone_e164 ?? "Scan the QR code to link a phone"}</p>
+                <p className="tabular text-sm text-muted-foreground">{a.phone_e164 ?? "Not linked to a phone yet"}</p>
               </div>
               <StatusBadge {...(accountStatus[a.status] ?? { tone: "neutral" as Tone, label: a.status })} />
               <label className="flex items-center gap-2 text-sm">
@@ -76,7 +85,11 @@ function Numbers() {
                   <option value="safe">Safe</option><option value="normal">Normal</option><option value="fast">Fast (riskier)</option>
                 </select>
               </label>
-              {a.status !== "connected" ? <Button size="sm" variant="brand" disabled={connect.isPending} onClick={() => connect.mutate(a.id)}>Connect</Button> : null}
+              {a.status === "connected" ? (
+                <Button size="sm" variant="ghost" onClick={() => confirm(`Disconnect ${a.display_name ?? "this number"}? You can link it again later.`) && logout.mutate(a.id)}>Disconnect</Button>
+              ) : (
+                <Button size="sm" variant="brand" onClick={() => setConnecting(a)}>Connect</Button>
+              )}
             </li>
           ))}
         </ul>
@@ -84,11 +97,49 @@ function Numbers() {
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) add.mutate(); }}>
         <div className="space-y-1.5">
           <Label htmlFor="wname">Add a number</Label>
-          <Input id="wname" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it, like Sales" className="w-64" />
+          <Input id="wname" value={name} onChange={(e) => setName(e.target.value)} placeholder="A name, like Sales" className="w-64" />
         </div>
         <Button type="submit" variant="outline" disabled={!name.trim() || add.isPending}><Plus /> Add</Button>
       </form>
-    </section>
+      <ConnectDialog account={connecting} onClose={() => { setConnecting(null); refresh(); }} />
+    </SettingsSection>
+  );
+}
+
+/** Shows the QR code and waits until the phone has scanned it. */
+function ConnectDialog({ account, onClose }: { account: WaAccount | null; onClose: () => void }) {
+  const state = useQuery({
+    queryKey: ["qr", account?.id],
+    queryFn: () => api<{ status: string; qr: string | null }>(orgPath(`/wa-accounts/${account!.id}/qr`)),
+    enabled: !!account,
+    refetchInterval: 2000,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const connected = state.data?.status === "connected";
+  return (
+    <Dialog open={!!account} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{connected ? "Connected" : `Link ${account?.display_name ?? "your number"}`}</DialogTitle>
+          <DialogDescription>{connected ? "This number is ready to send and receive." : "Scan this code with the phone that has the WhatsApp number."}</DialogDescription>
+        </DialogHeader>
+        {connected ? (
+          <Button variant="brand" onClick={onClose}>Done</Button>
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-[auto_1fr] sm:items-center">
+            <div className="flex size-48 items-center justify-center rounded-lg border bg-white p-3" aria-live="polite">
+              {state.data?.qr ? <QRCodeSVG value={state.data.qr} size={168} level="M" /> : <span className="text-center text-sm text-neutral-500">{state.isError ? "Could not get a code. Retrying…" : "Getting your code…"}</span>}
+            </div>
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+              <li>Open WhatsApp on your phone.</li>
+              <li>Tap <strong className="font-medium text-foreground">Settings</strong>, then <strong className="font-medium text-foreground">Linked devices</strong>.</li>
+              <li>Tap <strong className="font-medium text-foreground">Link a device</strong> and point the camera here.</li>
+            </ol>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -111,11 +162,7 @@ function AiKeys() {
   });
   const remove = useMutation({ mutationFn: (p: string) => api(orgPath(`/provider-keys/${p}`), { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["keys"] }) });
   return (
-    <section aria-labelledby="keys-title" className="space-y-3">
-      <div>
-        <h2 id="keys-title" className="text-base font-semibold">AI keys</h2>
-        <p className="text-sm text-muted-foreground">Needed only for AI phone agents. You pay the AI company directly at their price. We store the key encrypted and never show it again.</p>
-      </div>
+    <SettingsSection id="ai-keys" title="AI keys" description="Needed only for AI phone agents. You pay the AI company directly at their price. We store the key encrypted and never show it again.">
       <ul className="divide-y rounded-lg border bg-card">
         {providers.map((p) => {
           const saved = keys.data?.keys.find((k) => k.provider === p.id);
@@ -140,7 +187,7 @@ function AiKeys() {
           );
         })}
       </ul>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -162,11 +209,7 @@ function Team() {
   });
   const labels: Record<string, string> = { owner: "Owner", admin: "Admin", marketer: "Marketer", agent: "Support agent" };
   return (
-    <section aria-labelledby="team-title" className="space-y-3">
-      <div>
-        <h2 id="team-title" className="text-base font-semibold">Team</h2>
-        <p className="text-sm text-muted-foreground">Support agents can use the inbox and contacts. Marketers can also run campaigns. Admins can change settings.</p>
-      </div>
+    <SettingsSection id="team" title="Team" description="Support agents can use the inbox and contacts. Marketers can also run campaigns. Admins can change settings.">
       <ul className="divide-y rounded-lg border bg-card">
         {(members.data?.members ?? []).map((m) => (
           <li key={m.user_id} className="flex items-center gap-3 px-4 py-2.5">
@@ -187,7 +230,7 @@ function Team() {
         <Button type="submit" variant="outline" disabled={!email.trim() || invite.isPending}>Create invite link</Button>
       </form>
       {link ? <p role="status" className="break-all rounded-md bg-muted px-3 py-2 text-sm">Send this link to them (it works once): <span className="tabular font-medium">{link}</span></p> : null}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -206,11 +249,7 @@ function CallingRules() {
     <div className="space-y-1.5"><Label htmlFor={`c-${k}`}>{label}</Label><Input id={`c-${k}`} value={v[k] ?? ""} onChange={(e) => set(k, e.target.value)} placeholder={ph} /></div>
   );
   return (
-    <section aria-labelledby="rules-title" className="space-y-3">
-      <div>
-        <h2 id="rules-title" className="text-base font-semibold">Calling rules</h2>
-        <p className="text-sm text-muted-foreground">Indian rules limit marketing calls. Fill in your business details and the hours you are allowed to call. Calls outside 9:00 AM to 9:00 PM are never allowed.</p>
-      </div>
+    <SettingsSection id="calling" title="Calling rules" description="Indian rules limit marketing calls. Fill in your business details and the hours you are allowed to call. Calls outside 9:00 AM to 9:00 PM are never allowed.">
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         {field("legal_name", "Registered business name")}
         {field("gstin", "GST number")}
@@ -223,6 +262,6 @@ function CallingRules() {
           <span className="text-sm text-muted-foreground">Status: {v.status === "submitted" ? "details added" : "details missing"}</span>
         </div>
       </form>
-    </section>
+    </SettingsSection>
   );
 }
