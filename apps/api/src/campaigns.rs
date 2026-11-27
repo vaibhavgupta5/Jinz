@@ -360,7 +360,7 @@ pub async fn detail(
             "created_at": r.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
             "pacing": pacing, "risk": pacing.risk(), "retry": engine::retry_of(&r.get::<Value, _>("retry")), "schedule": r.get::<Value, _>("schedule"),
             "next_send_at": stats["next_send_at"], "awaiting_winner": stats["awaiting_winner"],
-            "parent_id": r.get::<Option<Uuid>, _>("parent_campaign_id"),
+            "parent_id": r.get::<Option<Uuid>, _>("parent_campaign_id"), "specific_audience": content["contact_ids"].as_array().map(|a| a.len()),
             "numbers": numbers, "account_status": if all_connected { "connected" } else if any_connected { "partial" } else { "disconnected" },
             "account_name": numbers.first().and_then(|n| n["name"].as_str()),
         },
@@ -378,7 +378,9 @@ pub async fn update(
 ) -> Result<Json<Value>, ApiError> {
     s.authorize(org, c.sub, Permission::ManageMarketing).await?;
     let (accounts, content, pacing, retry, schedule) = parse(&s, org, &b).await?;
-    let n = sqlx::query("update campaigns set name = $3, wa_account_ids = $4, content = $5, pacing = $6, retry = $7, schedule = $8 where id = $1 and org_id = $2 and status = 'draft'")
+    let n = sqlx::query("update campaigns set name = $3, wa_account_ids = $4, pacing = $6, retry = $7, schedule = $8,
+            content = case when content ? 'contact_ids' then $5::jsonb || jsonb_build_object('contact_ids', content->'contact_ids') else $5::jsonb end
+          where id = $1 and org_id = $2 and status = 'draft'")
         .bind(id).bind(org).bind(b.name.trim()).bind(accounts).bind(content).bind(pacing).bind(retry).bind(schedule)
         .execute(&s.db.pool).await.map_err(jinz_db::DbError::from)?.rows_affected();
     if n == 0 {

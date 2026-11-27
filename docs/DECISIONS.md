@@ -24,3 +24,7 @@
 - Razorpay order creation and checkout are written but untested against Razorpay (no account yet). Signature verification and crediting are tested.
 - Agents are saved configuration only; nothing runs them (no carrier). Calls page lists rows from `calls`, which nothing writes yet.
 - Team invites work as a link the owner copies (no email sending yet).
+- Campaign engine v2 (2026-11-28): retries, pacing presets, batches, schedule and window, several numbers (spread evenly by default), A/B (manual winner), clone, name fallback, health endpoint. Spec and decisions: docs/PLAN-campaigns-v2.md. Answers given: spread evenly, manual A/B winner, Quick preset allowed, sending window defaults to 24 hours, GitHub remote and hosting to come.
+- NOT built yet: the flow builder (workflows) and the design-pass items (keyboard shortcuts, saved views, replacing confirm() with undo, status dots instead of pills).
+- GitHub workflows are written in .github/workflows but have never run (no remote yet). The watchdog stays off until the repository variable JINZ_API_URL and secret JINZ_ADMIN_PASSWORD are set.
+- The API integration tests skip themselves (and still print "ok") when the test Postgres on port 54398 is not running. Start it with `docker start jinz-pg` before trusting a green run.

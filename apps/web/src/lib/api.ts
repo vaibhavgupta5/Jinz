@@ -122,8 +122,19 @@ export type ContactDetail = {
   campaigns: { id: string; name: string; status: string; error: string | null }[];
 };
 export type CampaignDetail = {
-  campaign: { id: string; name: string; status: string; body: string; tag: string | null; estimate_paise: number; spent_paise: number; created_at: string; account_id: string | null; account_name: string | null; account_status: string | null };
-  recipients: { contact_id: string; name: string | null; phone: string; status: string; error: string | null; at: string }[];
+  campaign: {
+    id: string; name: string; status: string; body: string; tag: string | null; variants: { key: string; body: string }[] | null;
+    ab: { mode: string; test_percent?: number } | null; distribution: string | null; name_fallback: string | null;
+    estimate_paise: number; spent_paise: number; created_at: string;
+    pacing: unknown; risk: string; retry: { mode: string; max_attempts: number; delays_min: number[] };
+    schedule: { start_at?: string; window?: { days: number[]; from: string; to: string } };
+    next_send_at: string | null; awaiting_winner: boolean | null; parent_id: string | null; specific_audience: number | null;
+    numbers: { id: string; name: string | null; status: string; phone: string | null; health: number }[];
+    account_status: "connected" | "partial" | "disconnected"; account_name: string | null;
+  };
+  counts: Record<string, number>;
+  variant_stats: { key: string; sent: number; replied: number }[];
+  recipients: { contact_id: string; name: string | null; phone: string; status: string; error: string | null; error_kind: string | null; variant: string | null; attempts: number; next_attempt_at: string | null; via: string | null; at: string }[];
 };
 
 export const sourceLabel = (s: string | null): string => (s === "csv" ? "Uploaded file" : s === "whatsapp" ? "Messaged you first" : s === "paste" ? "Pasted list" : "Added by hand");
