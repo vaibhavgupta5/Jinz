@@ -32,8 +32,8 @@ function ContactsPage() {
       <Input
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search by name, number or email"
-        aria-label="Search contacts"
+        placeholder="Search by name, number or email…"
+        aria-label="Search contacts" autoComplete="off" type="search"
         className="mb-4 max-w-sm"
       />
       {list.isError ? (

@@ -17,7 +17,7 @@ export function ComingSoon({
   return (
     <>
       <PageHeader title={title} description={description} />
-      <EmptyState icon={icon} title="Not built yet" description={what} />
+      <EmptyState icon={icon} title="Coming soon" description={what} />
     </>
   );
 }

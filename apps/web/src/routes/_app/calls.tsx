@@ -8,7 +8,7 @@ export const Route = createFileRoute("/_app/calls")({
       title="Calls"
       description="Every call, with recording and summary."
       icon={Phone}
-      what="Call log, browser dialer, recordings, transcripts and AI summaries."
+      what="Phone calls need a phone line from a carrier (Plivo), which is not connected yet. Once it is, you will call from your browser and see recordings and summaries here."
     />
   ),
 });

@@ -5,7 +5,8 @@ import { AppSidebar } from "@/components/app/app-sidebar";
 import { CommandPalette } from "@/components/app/command-palette";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import { Button } from "@/components/ui/button";
-import { api, orgPath, setCurrentOrg, type Me } from "@/lib/api";
+import { SimBanner } from "@/components/app/sim-banner";
+import { api, q, setCurrentOrg, type Me } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -24,14 +25,14 @@ export const Route = createFileRoute("/_app")({
 
 function AppLayout() {
   const navigate = useNavigate();
-  const credits = useQuery({
-    queryKey: ["credits"],
-    queryFn: () => api<{ available_paise: number }>(orgPath("/credits")),
-  });
+  const credits = useQuery(q.credits());
+  const config = useQuery(q.config());
   return (
     <SidebarProvider>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md">Skip to content</a>
       <AppSidebar creditsPaise={credits.data?.available_paise ?? 0} />
       <SidebarInset>
+        {config.data?.simulation ? <SimBanner /> : null}
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger aria-label="Toggle sidebar" />
           <Separator orientation="vertical" className="mx-1 h-5" />
@@ -47,7 +48,7 @@ function AppLayout() {
             </Button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
+        <main id="main" tabIndex={-1} className="mx-auto outline-none w-full max-w-6xl flex-1 p-4 md:p-6">
           <Outlet />
         </main>
       </SidebarInset>

@@ -65,3 +65,43 @@ export type CampaignRow = {
   pending: number;
   skipped: number;
 };
+
+export type Conversation = {
+  id: string;
+  contact_id: string;
+  contact_name: string | null;
+  phone_e164: string;
+  status: "open" | "closed";
+  unread_count: number;
+  last_message_at: string | null;
+  preview: string | null;
+  wa_consent: "unknown" | "opted_in" | "opted_out";
+};
+export type Message = { id: string; direction: "in" | "out"; body: string | null; status: string; sent_by: string; created_at: string };
+export type WaAccount = { id: string; display_name: string | null; phone_e164: string | null; status: string; speed_preset: "safe" | "normal" | "fast"; daily_cap: number; health_score: number };
+export type Automation = { id: string; name: string; status: "draft" | "on" | "off"; trigger: { type: string; words?: string[] }; steps: { type: string; body?: string; minutes?: number; tag?: string }[]; runs: number };
+export type TextItem = { id: string; name: string; body: string };
+export type Report = { contacts: number; messages_sent: number; messages_failed: number; spent_paise: number };
+export type Balance = { balance_paise: number; held_paise: number; available_paise: number };
+
+/** Shared query options so every page reads the same data the same way. */
+export const q = {
+  config: () => ({ queryKey: ["config"], queryFn: () => api<{ simulation: boolean }>("/config"), staleTime: Infinity }),
+  accounts: () => ({ queryKey: ["accounts"], queryFn: () => api<{ accounts: WaAccount[] }>(orgPath("/wa-accounts")) }),
+  report: () => ({ queryKey: ["report"], queryFn: () => api<Report>(orgPath("/report")) }),
+  credits: () => ({ queryKey: ["credits"], queryFn: () => api<Balance>(orgPath("/credits")) }),
+  templates: () => ({ queryKey: ["templates"], queryFn: () => api<{ items: TextItem[] }>(orgPath("/templates")) }),
+  quick: () => ({ queryKey: ["quick"], queryFn: () => api<{ items: TextItem[] }>(orgPath("/quick-replies")) }),
+  keys: () => ({ queryKey: ["keys"], queryFn: () => api<{ keys: { provider: string; last4: string; status: string }[] }>(orgPath("/provider-keys")) }),
+  automations: () => ({ queryKey: ["automations"], queryFn: () => api<{ automations: Automation[] }>(orgPath("/automations")) }),
+};
+
+/** Short relative time for lists: "now", "5m", "3h", "12 Mar". */
+export function timeAgo(iso: string | null): string {
+  if (!iso) return "";
+  const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+  if (mins < 60 * 24) return `${Math.floor(mins / 60)}h`;
+  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }).format(new Date(iso));
+}

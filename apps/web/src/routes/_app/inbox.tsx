@@ -1,14 +1,193 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Inbox } from "lucide-react";
-import { ComingSoon } from "@/components/app/coming-soon";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, CheckCheck, Clock, Inbox as InboxIcon, Send, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+import { EmptyState } from "@/components/app/empty-state";
+import { PageHeader } from "@/components/app/page-header";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { api, orgPath, q, timeAgo, type Conversation, type Message } from "@/lib/api";
+import { formatIST, maskPhone } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-export const Route = createFileRoute("/_app/inbox")({
-  component: () => (
-    <ComingSoon
-      title="Inbox"
-      description="Chat with your contacts on WhatsApp as a team."
-      icon={Inbox}
-      what="Your shared WhatsApp inbox: reply, assign chats and add notes."
-    />
-  ),
-});
+export const Route = createFileRoute("/_app/inbox")({ component: InboxPage });
+
+function nameOf(c: Conversation) {
+  return c.contact_name ?? c.phone_e164;
+}
+
+function InboxPage() {
+  const [tab, setTab] = useState<"open" | "closed">("open");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const list = useQuery({
+    queryKey: ["conversations", tab],
+    queryFn: () => api<{ conversations: Conversation[] }>(orgPath(`/conversations?status=${tab}`)),
+    refetchInterval: 3000,
+  });
+  const rows = useMemo(() => {
+    const all = list.data?.conversations ?? [];
+    const s = search.trim().toLowerCase();
+    return s ? all.filter((c) => nameOf(c).toLowerCase().includes(s) || c.phone_e164.includes(s)) : all;
+  }, [list.data, search]);
+  const current = rows.find((c) => c.id === selected) ?? null;
+
+  return (
+    <div className="flex h-[calc(100svh-7.5rem)] min-h-96 flex-col">
+      <PageHeader title="Inbox" description="Every WhatsApp chat your team handles, in one place." />
+      <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border bg-card md:grid-cols-[20rem_1fr]">
+        <aside className={cn("flex min-h-0 flex-col border-r", current && "max-md:hidden")} aria-label="Conversations">
+          <div className="space-y-2 border-b p-3">
+            <div className="flex gap-1 rounded-md bg-muted p-0.5 text-sm" role="tablist">
+              {(["open", "closed"] as const).map((t) => (
+                <button
+                  key={t}
+                  role="tab"
+                  aria-selected={tab === t}
+                  onClick={() => { setTab(t); setSelected(null); }}
+                  className={cn("flex-1 rounded px-2 py-1 capitalize transition-colors", tab === t ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                >
+                  {t === "open" ? "Open" : "Closed"}
+                </button>
+              ))}
+            </div>
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or number…" aria-label="Search conversations" autoComplete="off" type="search" />
+          </div>
+          <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
+            {rows.map((c) => (
+              <li key={c.id}>
+                <button
+                  onClick={() => setSelected(c.id)}
+                  className={cn("flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/60 focus-visible:bg-accent/60", selected === c.id && "bg-accent")}
+                >
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className={cn("truncate text-sm", c.unread_count > 0 ? "font-semibold" : "font-medium")}>{nameOf(c)}</span>
+                    <span className="tabular shrink-0 text-xs text-muted-foreground">{timeAgo(c.last_message_at)}</span>
+                  </span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm text-muted-foreground">{c.preview ?? "No messages yet"}</span>
+                    {c.unread_count > 0 ? (
+                      <span className="tabular flex size-5 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-medium text-brand-foreground" aria-label={`${c.unread_count} unread`}>
+                        {c.unread_count}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {rows.length === 0 && !list.isLoading ? (
+              <li className="p-6 text-center text-sm text-muted-foreground">
+                {tab === "open" ? "No open chats. New messages from customers will show up here." : "No closed chats yet."}
+              </li>
+            ) : null}
+          </ul>
+        </aside>
+        <section className={cn("min-h-0", !current && "max-md:hidden")} aria-label="Chat">
+          {current ? (
+            <Thread key={current.id} conv={current} onBack={() => setSelected(null)} />
+          ) : (
+            <div className="flex h-full items-center justify-center p-6">
+              <EmptyState icon={InboxIcon} title="Pick a chat" description="Choose a conversation on the left to read it and reply." />
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Tick({ status }: { status: string }) {
+  if (status === "queued") return <Clock className="size-3" aria-label="Sending" />;
+  if (status === "failed") return <TriangleAlert className="size-3 text-destructive" aria-label="Failed" />;
+  if (status === "sent") return <Check className="size-3" aria-label="Sent" />;
+  return <CheckCheck className={cn("size-3", status === "read" && "text-info")} aria-label={status} />;
+}
+
+function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState("");
+  const bottom = useRef<HTMLDivElement>(null);
+  const msgs = useQuery({
+    queryKey: ["messages", conv.id],
+    queryFn: () => api<{ messages: Message[] }>(orgPath(`/conversations/${conv.id}/messages`)),
+    refetchInterval: 3000,
+  });
+  const quick = useQuery(q.quick());
+  const messages = msgs.data?.messages ?? [];
+  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages.length]);
+
+  const send = useMutation({
+    mutationFn: () => api(orgPath(`/conversations/${conv.id}/messages`), { method: "POST", body: { body: text } }),
+    onSuccess: () => { setText(""); qc.invalidateQueries({ queryKey: ["messages", conv.id] }); qc.invalidateQueries({ queryKey: ["conversations"] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const close = useMutation({
+    mutationFn: () => api(orgPath(`/conversations/${conv.id}`), { method: "PATCH", body: { status: conv.status === "open" ? "closed" : "open" } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations"] }),
+  });
+
+  const slash = text.startsWith("/") ? (quick.data?.items ?? []).filter((i) => i.name.toLowerCase().startsWith(text.toLowerCase())) : [];
+  const optedOut = conv.wa_consent === "opted_out";
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex items-center gap-3 border-b px-4 py-2.5">
+        <Button variant="ghost" size="sm" className="md:hidden" onClick={onBack}>Back</Button>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-semibold">{nameOf(conv)}</h2>
+          <p className="tabular text-xs text-muted-foreground">{maskPhone(conv.phone_e164)}</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => close.mutate()}>{conv.status === "open" ? "Close chat" : "Reopen"}</Button>
+      </header>
+      <div role="log" aria-live="polite" aria-label="Messages" className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-muted/40 p-4">
+        {messages.map((m) => (
+          <div key={m.id} className={cn("flex", m.direction === "out" ? "justify-end" : "justify-start")}>
+            <div className={cn("max-w-[75%] rounded-lg px-3 py-2 text-sm", m.direction === "out" ? "bg-brand/15" : "border bg-background")}>
+              <p className="whitespace-pre-wrap break-words">{m.body}</p>
+              <p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                {m.sent_by === "campaign" ? "Campaign · " : m.sent_by === "automation" ? "Automation · " : ""}
+                <span className="tabular">{formatIST(m.created_at)}</span>
+                {m.direction === "out" ? <Tick status={m.status} /> : null}
+              </p>
+            </div>
+          </div>
+        ))}
+        <div ref={bottom} />
+      </div>
+      <footer className="border-t p-3">
+        {optedOut ? (
+          <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+            This person asked not to be messaged, so replying is turned off.
+          </p>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) send.mutate(); }} className="relative flex items-end gap-2">
+            {slash.length > 0 ? (
+              <ul className="absolute bottom-full left-0 mb-1 w-full max-w-sm overflow-hidden rounded-md border bg-popover shadow-md">
+                {slash.map((s) => (
+                  <li key={s.id}>
+                    <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => setText(s.body)}>
+                      <span className="font-medium">{s.name}</span>
+                      <span className="block truncate text-muted-foreground">{s.body}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <Textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (text.trim()) send.mutate(); } }}
+              placeholder="Write a reply. Type / for saved replies."
+              aria-label="Reply"
+              rows={2}
+              className="min-h-0 resize-none"
+            />
+            <Button type="submit" variant="brand" disabled={!text.trim() || send.isPending} aria-label="Send reply"><Send /> Send</Button>
+          </form>
+        )}
+      </footer>
+    </div>
+  );
+}

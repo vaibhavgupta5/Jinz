@@ -15,6 +15,7 @@ pub struct ConversationRow {
     pub unread_count: i32,
     pub last_message_at: Option<DateTime<Utc>>,
     pub preview: Option<String>,
+    pub wa_consent: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,7 +100,7 @@ impl Db {
         status: &str,
         limit: i64,
     ) -> DbResult<Vec<ConversationRow>> {
-        let rows = sqlx::query("select cv.id, cv.contact_id, c.name, c.phone_e164, cv.status, cv.assignee_id, cv.unread_count, cv.last_message_at,
+        let rows = sqlx::query("select cv.id, cv.contact_id, c.name, c.phone_e164, c.wa_consent, cv.status, cv.assignee_id, cv.unread_count, cv.last_message_at,
                 (select body from messages m where m.conversation_id = cv.id order by m.created_at desc limit 1) as preview
               from conversations cv join contacts c on c.id = cv.contact_id
               where cv.org_id = $1 and cv.status = $2 order by cv.last_message_at desc nulls last limit $3")
@@ -115,6 +116,7 @@ impl Db {
                 assignee_id: r.get("assignee_id"),
                 unread_count: r.get("unread_count"),
                 last_message_at: r.get("last_message_at"),
+                wa_consent: r.get("wa_consent"),
                 preview: r.get("preview"),
             })
             .collect())

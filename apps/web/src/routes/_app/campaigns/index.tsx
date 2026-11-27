@@ -1,16 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Megaphone } from "lucide-react";
+import { Megaphone, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
 import { PageHeader } from "@/components/app/page-header";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge, type Tone } from "@/components/app/status-badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, orgPath, type CampaignRow } from "@/lib/api";
 import { formatPaise } from "@/lib/format";
 
-export const Route = createFileRoute("/_app/campaigns")({ component: CampaignsPage });
+export const Route = createFileRoute("/_app/campaigns/")({ component: CampaignsPage });
 
 function CampaignsPage() {
   const qc = useQueryClient();
@@ -28,11 +28,15 @@ function CampaignsPage() {
 
   return (
     <>
-      <PageHeader title="Campaigns" description="Send a WhatsApp message to a group of contacts, slowly and safely." />
+      <PageHeader
+        title="Campaigns"
+        description="Send a WhatsApp message to a group of contacts, slowly and safely."
+        actions={<Button asChild variant="brand"><Link to="/campaigns/new"><Plus /> New campaign</Link></Button>}
+      />
       {list.isError ? (
         <p role="alert" className="text-sm text-destructive">{(list.error as Error).message}</p>
       ) : rows.length === 0 && !list.isLoading ? (
-        <EmptyState icon={Megaphone} title="No campaigns yet" description="Campaigns you create will show here with their results and cost." />
+        <EmptyState icon={Megaphone} title="No campaigns yet" description="Pick who to message, write it once, and we send it slowly so your number stays safe." action={<Button asChild variant="brand"><Link to="/campaigns/new">Create your first campaign</Link></Button>} />
       ) : (
         <Table>
           <TableHeader>
@@ -50,7 +54,7 @@ function CampaignsPage() {
             {rows.map((c) => (
               <TableRow key={c.id}>
                 <TableCell className="font-medium">{c.name}</TableCell>
-                <TableCell><Badge variant="secondary">{c.status}</Badge></TableCell>
+                <TableCell><StatusBadge {...statusTone(c.status)} /></TableCell>
                 <TableCell className="text-right tabular-nums">{c.sent}</TableCell>
                 <TableCell className="text-right tabular-nums">{c.failed}</TableCell>
                 <TableCell className="text-right tabular-nums">{c.pending}</TableCell>
@@ -66,4 +70,14 @@ function CampaignsPage() {
       )}
     </>
   );
+}
+
+function statusTone(status: string): { tone: Tone; label: string } {
+  switch (status) {
+    case "running": return { tone: "success", label: "Sending" };
+    case "completed": return { tone: "neutral", label: "Finished" };
+    case "stopped": return { tone: "warning", label: "Stopped" };
+    case "failed": return { tone: "danger", label: "Failed" };
+    default: return { tone: "info", label: "Draft" };
+  }
 }
