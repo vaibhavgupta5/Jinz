@@ -54,8 +54,8 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="px-3 pt-3">
-        <div className="flex items-center gap-2.5 px-1 py-1">
+      <SidebarHeader className="px-3 pt-3 group-data-[collapsible=icon]:px-2">
+        <div className="flex items-center gap-2.5 px-1 py-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-brand-foreground" aria-hidden>J</span>
           <div className="min-w-0 group-data-[collapsible=icon]:hidden">
             <p className="truncate text-sm font-semibold leading-tight text-sidebar-accent-foreground">{orgName}</p>
@@ -65,7 +65,7 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
       </SidebarHeader>
       <SidebarContent className="px-1 pt-1">
         {groups.map((g, i) => (
-          <SidebarGroup key={g.label ?? i} className="py-1">
+          <SidebarGroup key={g.label ?? i} className="py-1 group-data-[collapsible=icon]:py-2 group-data-[collapsible=icon]:[&:not(:first-child)]:border-t group-data-[collapsible=icon]:[&:not(:first-child)]:border-sidebar-border">
             {g.label ? <SidebarGroupLabel className="h-7 text-[0.6875rem] font-medium uppercase tracking-wider text-sidebar-muted">{g.label}</SidebarGroupLabel> : null}
             <SidebarGroupContent>
               <SidebarMenu>
@@ -78,6 +78,9 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
                       </Link>
                     </SidebarMenuButton>
                     {to === "/inbox" && unreadCount > 0 ? (
+                      <span aria-hidden className="pointer-events-none absolute right-1.5 top-1.5 hidden size-2 rounded-full bg-sidebar-primary ring-2 ring-sidebar group-data-[collapsible=icon]:block" />
+                    ) : null}
+                    {to === "/inbox" && unreadCount > 0 ? (
                       <SidebarMenuBadge className="bg-sidebar-primary text-sidebar-primary-foreground tabular" aria-label={`${unreadCount} unread`}>{unreadCount}</SidebarMenuBadge>
                     ) : null}
                     {soon ? <SidebarMenuBadge className="text-[0.6875rem] font-normal text-sidebar-muted">Soon</SidebarMenuBadge> : null}
@@ -88,7 +91,7 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
           </SidebarGroup>
         ))}
       </SidebarContent>
-      <SidebarFooter className="gap-2 p-3">
+      <SidebarFooter className="gap-2 p-3 group-data-[collapsible=icon]:p-2">
         <Link
           to="/settings/billing"
           className="group-data-[collapsible=icon]:hidden rounded-lg border border-sidebar-border bg-sidebar-accent/50 px-3 py-2.5 transition-colors hover:bg-sidebar-accent"
@@ -97,6 +100,13 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
           <span className="tabular mt-0.5 block text-lg font-semibold leading-tight text-sidebar-accent-foreground">{formatPaise(creditsPaise)}</span>
           <span className={low ? "text-xs text-warning" : "text-xs text-sidebar-muted"}>{low ? "Running low. Add credits" : "Available to spend"}</span>
         </Link>
+        <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip={`${formatPaise(creditsPaise)} credits`} isActive={active("/settings/billing")}>
+              <Link to="/settings/billing"><Wallet /><span>Credits</span></Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
@@ -104,7 +114,7 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
                 <SidebarMenuButton size="lg" className="h-11" tooltip="Account">
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-xs font-semibold uppercase text-sidebar-accent-foreground" aria-hidden>{email.slice(0, 1)}</span>
                   <span className="min-w-0 flex-1 truncate text-left text-sm">{email}</span>
-                  <ChevronsUpDown className="size-4 text-sidebar-muted" aria-hidden />
+                  <ChevronsUpDown className="size-4 text-sidebar-muted group-data-[collapsible=icon]:hidden" aria-hidden />
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="start" className="w-60">
