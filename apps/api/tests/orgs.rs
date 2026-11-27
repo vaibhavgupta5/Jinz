@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
-const MIGRATIONS: [&str; 9] = [
+const MIGRATIONS: [&str; 10] = [
     include_str!("../../../supabase/tests/prelude.sql"),
     include_str!("../../../supabase/migrations/20260101000001_tenancy.sql"),
     include_str!("../../../supabase/migrations/20260101000002_whatsapp_contacts.sql"),
@@ -24,6 +24,7 @@ const MIGRATIONS: [&str; 9] = [
     include_str!("../../../supabase/migrations/20260101000006_rates_seed.sql"),
     include_str!("../../../supabase/migrations/20260101000007_voices_seed.sql"),
     include_str!("../../../supabase/migrations/20260101000008_wa_connect.sql"),
+    include_str!("../../../supabase/migrations/20260101000009_campaign_engine_v2.sql"),
 ];
 
 struct Harness {
@@ -300,6 +301,35 @@ async fn invite_flow_and_role_rules() {
     assert_eq!(s, 409);
 }
 
+/// Run the engine as if time passes: ten minutes per tick, starting at noon IST today.
+async fn drain(
+    db: &Db,
+    sender: &jinz_wa::FakeSender,
+    steps: usize,
+) -> jinz_api::engine::TickReport {
+    use jinz_wa::Sender;
+    let mut now = noon();
+    let mut total = jinz_api::engine::TickReport::default();
+    let send = |_acct: Uuid, phone: String, text: String| async move {
+        sender.send_text(&phone, &text).await
+    };
+    for _ in 0..steps {
+        let r = jinz_api::engine::tick(db, now, &send).await.unwrap();
+        total.sent += r.sent;
+        total.failed += r.failed;
+        total.retry_scheduled += r.retry_scheduled;
+        total.finished += r.finished;
+        now += chrono::Duration::minutes(10);
+    }
+    total
+}
+
+fn noon() -> chrono::DateTime<chrono::Utc> {
+    use chrono::TimeZone;
+    let d = chrono::Utc::now().date_naive();
+    chrono::Utc.from_utc_datetime(&d.and_hms_opt(6, 30, 0).unwrap())
+}
+
 async fn org_with_owner(h: &Harness, email: &str) -> (String, String, Uuid) {
     let (id, tok) = h.user(email).await;
     let (_, org) = h
@@ -338,7 +368,10 @@ async fn csv_import_cleans_dedupes_and_keeps_consent() {
         .await;
     let asha = list["contacts"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(list["contacts"][0]["phone_e164"], "+919876543210");
-    assert_eq!(list["contacts"][0]["fields"]["City"], "Pune");
+    assert_eq!(
+        list["contacts"][0]["fields"]["city"], "Pune",
+        "extra columns are saved with lowercase names so the city variable works"
+    );
     let (s, _) = h
         .call(
             "PUT",
@@ -510,7 +543,6 @@ async fn wa_account(h: &Harness, org: &str, cap: i32) -> Uuid {
 
 #[tokio::test]
 async fn campaign_runs_end_to_end_and_charges_only_for_sent() {
-    use jinz_api::engine::{run, Pacing};
     use jinz_wa::FakeSender;
     let h = harness!();
     let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
@@ -531,7 +563,7 @@ async fn campaign_runs_end_to_end_and_charges_only_for_sent() {
         .unwrap();
 
     let (s, c) = h.call("POST", &format!("/orgs/{org}/campaigns"), Some(&tok),
-        Some(json!({"name": "Diwali", "body": "Hi {name:friend}, {sale|offer} today!", "tag": "promo", "wa_account_id": acct}))).await;
+        Some(json!({"name": "Diwali", "body": "Hi {name:friend}, {sale|offer} today!", "tag": "promo", "wa_account_ids": [acct]}))).await;
     assert_eq!(s, 201);
     let cid = c["id"].as_str().unwrap().to_string();
 
@@ -577,10 +609,8 @@ async fn campaign_runs_end_to_end_and_charges_only_for_sent() {
         not_on_whatsapp: vec!["+919876543211".into()],
         ..Default::default()
     };
-    let r = run(&db, org_id, cid.parse().unwrap(), &sender, Pacing::Off)
-        .await
-        .unwrap();
-    assert_eq!((r.sent, r.failed, r.finished), (2, 1, true));
+    let r = drain(&db, &sender, 40).await;
+    assert_eq!((r.sent, r.failed, r.finished), (2, 1, 1));
     let sent = sender.sent.lock().unwrap().clone();
     assert!(
         sent.iter()
@@ -621,7 +651,6 @@ async fn campaign_runs_end_to_end_and_charges_only_for_sent() {
 
 #[tokio::test]
 async fn daily_cap_pauses_sending_and_stop_refunds_unused() {
-    use jinz_api::engine::{run, Pacing};
     use jinz_wa::FakeSender;
     let h = harness!();
     let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
@@ -640,7 +669,7 @@ async fn daily_cap_pauses_sending_and_stop_refunds_unused() {
             "POST",
             &format!("/orgs/{org}/campaigns"),
             Some(&tok),
-            Some(json!({"name": "x", "body": "hello", "wa_account_id": acct})),
+            Some(json!({"name": "x", "body": "hello", "wa_account_ids": [acct]})),
         )
         .await;
     let cid = c["id"].as_str().unwrap().to_string();
@@ -654,10 +683,8 @@ async fn daily_cap_pauses_sending_and_stop_refunds_unused() {
     )
     .await;
     let sender = FakeSender::default();
-    let r = run(&db, org_id, cid.parse().unwrap(), &sender, Pacing::Off)
-        .await
-        .unwrap();
-    assert_eq!((r.sent, r.stopped_by_cap, r.finished), (2, true, false));
+    let r = drain(&db, &sender, 40).await;
+    assert_eq!((r.sent, r.finished), (2, 0), "stops at the daily cap");
     let (s, _) = h
         .call(
             "POST",
@@ -1007,16 +1034,18 @@ async fn numbers_templates_and_quick_replies() {
         .0,
         200
     );
-    assert_eq!(
-        h.call(
+    let (qs, qr) = h
+        .call(
             "GET",
             &format!("/orgs/{org}/wa-accounts/{id}/qr"),
             Some(&tok),
-            None
+            None,
         )
-        .await
-        .0,
-        503
+        .await;
+    assert_eq!(
+        (qs, qr["status"].as_str()),
+        (200, Some("pending_qr")),
+        "asks the engine to connect; no code yet"
     );
     for (path, name) in [("templates", "Diwali"), ("quick-replies", "/thanks")] {
         let uri = format!("/orgs/{org}/{path}");
@@ -1067,7 +1096,7 @@ async fn pause_resume_agents_compliance_and_payment_verify() {
             "POST",
             &format!("/orgs/{org}/campaigns"),
             Some(&tok),
-            Some(json!({"name": "x", "body": "hi", "wa_account_id": acct})),
+            Some(json!({"name": "x", "body": "hi", "wa_account_ids": [acct]})),
         )
         .await;
     let cid = c["id"].as_str().unwrap();
@@ -1104,15 +1133,7 @@ async fn pause_resume_agents_compliance_and_payment_verify() {
         200
     );
     let sender = jinz_wa::FakeSender::default();
-    let r = jinz_api::engine::run(
-        &db,
-        org_id,
-        cid.parse().unwrap(),
-        &sender,
-        jinz_api::engine::Pacing::Off,
-    )
-    .await
-    .unwrap();
+    let r = drain(&db, &sender, 10).await;
     assert_eq!(r.sent, 0, "paused campaigns send nothing");
     assert_eq!(
         h.call(
@@ -1125,15 +1146,7 @@ async fn pause_resume_agents_compliance_and_payment_verify() {
         .0,
         200
     );
-    let r = jinz_api::engine::run(
-        &db,
-        org_id,
-        cid.parse().unwrap(),
-        &sender,
-        jinz_api::engine::Pacing::Off,
-    )
-    .await
-    .unwrap();
+    let r = drain(&db, &sender, 10).await;
     assert_eq!(r.sent, 1);
 
     // Agents.
@@ -1322,6 +1335,20 @@ async fn admin_logs_in_with_the_env_password_and_adjusts_credits() {
     assert_eq!(s, 200);
     assert_eq!(list["orgs"][0]["owner_email"], "client@x.com");
 
+    // Health: with no engine heartbeat the watchdog must say so.
+    let (s, hl) = raw("GET", "/admin/health", Some(&token), None).await;
+    assert_eq!(
+        (s, hl["engine_ok"].as_bool(), hl["ok"].as_bool()),
+        (200, Some(false), Some(false))
+    );
+    sqlx::query("insert into engine_heartbeat (id, beat_at) values (1, now())")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let (_, hl) = raw("GET", "/admin/health", Some(&token), None).await;
+    assert_eq!(hl["ok"], true);
+    assert_eq!(raw("GET", "/admin/health", None, None).await.0, 401);
+
     let uri = format!("/admin/orgs/{org}/credits");
     assert_eq!(
         raw(
@@ -1429,7 +1456,7 @@ async fn detail_and_edit_for_contacts_campaigns_and_automations() {
     let org_id: Uuid = org.parse().unwrap();
     let acct = wa_account(&h, &org, 300).await;
     // Header notes such as "(required)" are ignored, so the downloadable sample file imports as is.
-    let csv = "Phone (required),Name (optional),Email (optional),Tags (optional, use ; between tags),City\n98765 43210,Asha,asha@x.com,vip;lead,Pune\n";
+    let csv = "Phone (required),Name (optional),Email (optional),Tags (optional; use ; between tags),City\n98765 43210,Asha,asha@x.com,vip;lead,Pune\n";
     let (s, r) = h
         .call(
             "POST",
@@ -1486,7 +1513,7 @@ async fn detail_and_edit_for_contacts_campaigns_and_automations() {
             "POST",
             &format!("/orgs/{org}/campaigns"),
             Some(&tok),
-            Some(json!({"name": "Old", "body": "hi", "wa_account_id": acct})),
+            Some(json!({"name": "Old", "body": "hi", "wa_account_ids": [acct]})),
         )
         .await;
     let camp = c1["id"].as_str().unwrap();
@@ -1496,7 +1523,7 @@ async fn detail_and_edit_for_contacts_campaigns_and_automations() {
             "PUT",
             &uri,
             Some(&tok),
-            Some(json!({"name": "New name", "body": "hello {name}", "tag": "vip"}))
+            Some(json!({"name": "New name", "body": "hello {name}", "tag": "vip", "wa_account_ids": [acct]}))
         )
         .await
         .0,
@@ -1522,7 +1549,7 @@ async fn detail_and_edit_for_contacts_campaigns_and_automations() {
             "PUT",
             &uri,
             Some(&tok),
-            Some(json!({"name": "x", "body": "y"}))
+            Some(json!({"name": "x", "body": "y", "wa_account_ids": [acct]}))
         )
         .await
         .0,
@@ -1551,5 +1578,470 @@ async fn detail_and_edit_for_contacts_campaigns_and_automations() {
     assert_eq!(
         (g["name"].as_str(), g["trigger"]["words"][0].as_str()),
         (Some("A2"), Some("price"))
+    );
+}
+
+async fn campaign_with(h: &Harness, tok: &str, org: &str, mut body: Value, acct: Uuid) -> String {
+    body["wa_account_ids"] = body.get("wa_account_ids").cloned().unwrap_or(json!([acct]));
+    let (s, c) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/campaigns"),
+            Some(tok),
+            Some(body),
+        )
+        .await;
+    assert_eq!(s, 201, "{c}");
+    c["id"].as_str().unwrap().to_string()
+}
+
+async fn start(h: &Harness, tok: &str, org: &str, cid: &str) -> (u16, Value) {
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/campaigns/{cid}/launch"),
+        Some(tok),
+        None,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn transient_failures_retry_later_and_charge_once() {
+    use jinz_api::engine::tick;
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 1_000, "p").await.unwrap();
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": "phone\n9876543210\n"})),
+    )
+    .await;
+    let cid = campaign_with(&h, &tok, &org, json!({"name": "R", "body": "hi"}), acct).await;
+    start(&h, &tok, &org, &cid).await;
+
+    // First try times out, second works. The retry must wait (15+ minutes), not fire at once.
+    let calls = std::sync::atomic::AtomicU32::new(0);
+    let send = |_a: Uuid, _p: String, _t: String| {
+        let n = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        async move {
+            if n == 0 {
+                Err(jinz_wa::SendError::Other("request timed out".into()))
+            } else {
+                Ok("wa1".to_string())
+            }
+        }
+    };
+    let t0 = noon();
+    let r = tick(&db, t0, &send).await.unwrap();
+    assert_eq!((r.sent, r.retry_scheduled, r.failed), (0, 1, 0));
+    let r = tick(&db, t0 + chrono::Duration::minutes(5), &send)
+        .await
+        .unwrap();
+    assert_eq!(r.sent, 0, "too early to retry");
+    let r = tick(&db, t0 + chrono::Duration::minutes(40), &send)
+        .await
+        .unwrap();
+    assert_eq!(r.sent, 1);
+    tick(&db, t0 + chrono::Duration::minutes(50), &send)
+        .await
+        .unwrap();
+    let n: i64 = sqlx::query_scalar("select count(*) from campaign_recipient_attempts")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 2, "one failed try and one good try");
+    let st: String = sqlx::query_scalar("select status from campaigns")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(st, "completed");
+    assert_eq!(
+        db.balance(org_id).await.unwrap().balance_paise,
+        990,
+        "charged once, 10 paise"
+    );
+}
+
+#[tokio::test]
+async fn permanent_errors_never_retry_and_manual_retry_works() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 1_000, "p").await.unwrap();
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": "phone\n9876543210\n9876543211\n"})),
+    )
+    .await;
+    // Manual mode: a timeout is left for a person to retry.
+    let cid = campaign_with(
+        &h,
+        &tok,
+        &org,
+        json!({"name": "M", "body": "hi", "retry": {"mode": "manual"}}),
+        acct,
+    )
+    .await;
+    start(&h, &tok, &org, &cid).await;
+    let bad = jinz_wa::FakeSender {
+        not_on_whatsapp: vec!["+919876543211".into()],
+        ..Default::default()
+    };
+    let r = drain(&db, &bad, 20).await;
+    assert_eq!((r.sent, r.failed, r.retry_scheduled), (1, 1, 0));
+    let kinds: Vec<(String, String)> = sqlx::query_as(
+        "select status, error_kind from campaign_recipients where status = 'failed'",
+    )
+    .fetch_all(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(kinds, vec![("failed".to_string(), "permanent".to_string())]);
+    // "Not on WhatsApp" is permanent, so retrying it is refused.
+    let uri = format!("/orgs/{org}/campaigns/{cid}/retry");
+    assert_eq!(
+        h.call(
+            "POST",
+            &uri,
+            Some(&tok),
+            Some(json!({"kinds": ["transient", "unknown"]}))
+        )
+        .await
+        .0,
+        400
+    );
+
+    // A timeout in manual mode lands in "failed" as transient, and manual retry sends it.
+    sqlx::query("update campaign_recipients set error_kind = 'transient', last_error = 'timed out' where status = 'failed'").execute(&h.pool).await.unwrap();
+    let (s, r) = h
+        .call(
+            "POST",
+            &uri,
+            Some(&tok),
+            Some(json!({"kinds": ["transient"]})),
+        )
+        .await;
+    assert_eq!((s, r["queued"].as_i64()), (200, Some(1)));
+    let good = jinz_wa::FakeSender::default();
+    let r = drain(&db, &good, 20).await;
+    assert_eq!(r.sent, 1);
+    let (_, spent): (i32, i64) = sqlx::query_as("select 1, spent_paise from campaigns")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        spent, 20,
+        "two messages went out in total, each charged once"
+    );
+    assert_eq!(db.balance(org_id).await.unwrap().balance_paise, 980);
+}
+
+#[tokio::test]
+async fn a_crash_mid_send_is_uncertain_and_never_auto_retried() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 1_000, "p").await.unwrap();
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": "phone\n9876543210\n"})),
+    )
+    .await;
+    let cid = campaign_with(&h, &tok, &org, json!({"name": "U", "body": "hi"}), acct).await;
+    start(&h, &tok, &org, &cid).await;
+    // Pretend the service died after claiming the send, ten minutes ago.
+    sqlx::query("update campaign_recipients set status = 'sending'")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into campaign_recipient_attempts (org_id, campaign_id, contact_id, attempt_no, account_id, status, started_at) select org_id, campaign_id, contact_id, 1, $1, 'sending', timestamptz '2000-01-01' from campaign_recipients")
+        .bind(acct).execute(&h.pool).await.unwrap();
+    let sender = jinz_wa::FakeSender::default();
+    let r = drain(&db, &sender, 10).await;
+    assert_eq!(r.sent, 0, "must not send again");
+    assert!(sender.sent.lock().unwrap().is_empty());
+    let (st, kind): (String, String) =
+        sqlx::query_as("select status, error_kind from campaign_recipients")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!((st.as_str(), kind.as_str()), ("uncertain", "uncertain"));
+    let (_, d) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/campaigns/{cid}"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(d["counts"]["uncertain"], 1);
+}
+
+#[tokio::test]
+async fn several_numbers_share_the_load_and_failover() {
+    use jinz_api::engine::tick;
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let (a1, a2) = (
+        wa_account(&h, &org, 300).await,
+        wa_account(&h, &org, 300).await,
+    );
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 10_000, "p").await.unwrap();
+    let csv: String = std::iter::once("phone".to_string())
+        .chain((0..6).map(|i| format!("98765432{i}0")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": csv})),
+    )
+    .await;
+    let cid = campaign_with(
+        &h,
+        &tok,
+        &org,
+        json!({"name": "S", "body": "hi", "wa_account_ids": [a1, a2]}),
+        a1,
+    )
+    .await;
+    start(&h, &tok, &org, &cid).await;
+    let used = std::sync::Mutex::new(Vec::<Uuid>::new());
+    let send = |a: Uuid, _p: String, _t: String| {
+        used.lock().unwrap().push(a);
+        async move { Ok("w".to_string()) }
+    };
+    let mut now = noon();
+    for _ in 0..12 {
+        tick(&db, now, &send).await.unwrap();
+        now += chrono::Duration::minutes(10);
+    }
+    let used = used.lock().unwrap().clone();
+    assert_eq!(used.len(), 6);
+    assert_eq!(
+        (
+            used.iter().filter(|x| **x == a1).count(),
+            used.iter().filter(|x| **x == a2).count()
+        ),
+        (3, 3),
+        "spread evenly"
+    );
+
+    // If one number is disconnected, the other carries the rest.
+    let cid2 = campaign_with(
+        &h,
+        &tok,
+        &org,
+        json!({"name": "F", "body": "yo", "wa_account_ids": [a1, a2]}),
+        a1,
+    )
+    .await;
+    start(&h, &tok, &org, &cid2).await;
+    sqlx::query("update wa_accounts set status = 'logged_out' where id = $1")
+        .bind(a1)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let used2 = std::sync::Mutex::new(Vec::<Uuid>::new());
+    let send2 = |a: Uuid, _p: String, _t: String| {
+        used2.lock().unwrap().push(a);
+        async move { Ok("w".to_string()) }
+    };
+    let mut now = noon() + chrono::Duration::hours(3);
+    for _ in 0..12 {
+        tick(&db, now, &send2).await.unwrap();
+        now += chrono::Duration::minutes(10);
+    }
+    let used2 = used2.lock().unwrap().clone();
+    assert_eq!(used2.len(), 6);
+    assert!(
+        used2.iter().all(|x| *x == a2),
+        "all went through the connected number"
+    );
+}
+
+#[tokio::test]
+async fn ab_test_name_fallback_clone_schedule_and_window() {
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+    db.topup(org_id, 10_000, "p").await.unwrap();
+    // Ten people, none with a name.
+    let csv: String = std::iter::once("phone".to_string())
+        .chain((0..10).map(|i| format!("9876543{i}00")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": csv})),
+    )
+    .await;
+
+    // Missing-name check and fallback.
+    let cid = campaign_with(&h, &tok, &org, json!({"name": "AB", "body": "Hi {name}", "name_fallback": "ji",
+        "variants": [{"key": "A", "body": "A: Hi {name}"}, {"key": "B", "body": "B: Hello {name:friend}"}],
+        "ab": {"mode": "test", "test_percent": 20}}), acct).await;
+    let (_, chk) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/campaigns/{cid}/check"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (
+            chk["total"].as_i64(),
+            chk["variables"][0]["variable"].as_str(),
+            chk["variables"][0]["missing"].as_i64(),
+            chk["variables"][0]["covered"].as_bool()
+        ),
+        (Some(10), Some("name"), Some(10), Some(true))
+    );
+    let (s, _) = h.call("POST", &format!("/orgs/{org}/campaigns"), Some(&tok), Some(json!({"name": "bad", "body": "x", "wa_account_ids": [acct], "variants": [{"key": "A", "body": "only one"}]}))).await;
+    assert_eq!(s, 400, "A/B needs at least two versions");
+
+    start(&h, &tok, &org, &cid).await;
+    let sender = jinz_wa::FakeSender::default();
+    let r = drain(&db, &sender, 30).await;
+    assert_eq!(r.sent, 2, "only the 20 percent test group goes out first");
+    let texts: Vec<String> = sender
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, t)| t.clone())
+        .collect();
+    assert!(
+        texts.contains(&"A: Hi ji".to_string()) && texts.contains(&"B: Hello friend".to_string()),
+        "{texts:?}"
+    );
+    let (_, d) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/campaigns/{cid}"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (
+            d["campaign"]["status"].as_str(),
+            d["campaign"]["awaiting_winner"].as_bool(),
+            d["counts"]["held"].as_i64()
+        ),
+        (Some("paused"), Some(true), Some(8))
+    );
+    assert_eq!(d["variant_stats"].as_array().unwrap().len(), 2);
+
+    // The user picks the winner; the rest get exactly that version.
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/campaigns/{cid}/winner"),
+            Some(&tok),
+            Some(json!({"variant": "Z"}))
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("/orgs/{org}/campaigns/{cid}/winner"),
+            Some(&tok),
+            Some(json!({"variant": "B"}))
+        )
+        .await
+        .0,
+        200
+    );
+    let sender2 = jinz_wa::FakeSender::default();
+    let r = drain(&db, &sender2, 80).await;
+    assert_eq!((r.sent, r.finished), (8, 1));
+    assert!(sender2
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(_, t)| t == "B: Hello friend"));
+
+    // Clone: failed-only gets exactly the failed people, and starts as a draft.
+    sqlx::query("update campaign_recipients set status = 'failed', error_kind = 'transient' where contact_id in (select contact_id from campaign_recipients limit 3)").execute(&h.pool).await.unwrap();
+    let (s, cl) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/campaigns/{cid}/clone"),
+            Some(&tok),
+            Some(json!({"mode": "failed"})),
+        )
+        .await;
+    assert_eq!(s, 201);
+    let copy = cl["id"].as_str().unwrap();
+    let (_, e) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/campaigns/{copy}/estimate"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(e["recipients"], 3, "{e}");
+    let (_, cd) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/campaigns/{copy}"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (
+            cd["campaign"]["status"].as_str(),
+            cd["campaign"]["name"].as_str(),
+            cd["campaign"]["parent_id"].as_str()
+        ),
+        (Some("draft"), Some("AB (copy)"), Some(cid.as_str()))
+    );
+
+    // A bad window is refused; a future start is "scheduled" and waits.
+    let (s, _) = h.call("POST", &format!("/orgs/{org}/campaigns"), Some(&tok), Some(json!({"name": "w", "body": "x", "wa_account_ids": [acct], "schedule": {"window": {"from": "20:00", "to": "10:00"}}}))).await;
+    assert_eq!(s, 400);
+    let future = (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339();
+    let sc = campaign_with(
+        &h,
+        &tok,
+        &org,
+        json!({"name": "later", "body": "x", "schedule": {"start_at": future}}),
+        acct,
+    )
+    .await;
+    let (_, l) = start(&h, &tok, &org, &sc).await;
+    assert_eq!(l["status"], "scheduled");
+    let sender3 = jinz_wa::FakeSender::default();
+    assert_eq!(
+        drain(&db, &sender3, 10).await.sent,
+        0,
+        "not before its start time"
     );
 }

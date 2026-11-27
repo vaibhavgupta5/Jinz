@@ -209,3 +209,33 @@ impl Db {
         Ok(new)
     }
 }
+
+impl Db {
+    /// Charge real usage when there is no open hold (for example a retry after a campaign finished).
+    /// Charges at most what the balance holds. Returns what was charged.
+    pub async fn debit(
+        &self,
+        org: Uuid,
+        paise: i64,
+        ref_type: &str,
+        ref_id: &str,
+    ) -> DbResult<i64> {
+        let mut tx = self.pool.begin().await?;
+        let bal = lock_and_balance(&mut tx, org).await?;
+        let charge = paise.min(bal).max(0);
+        if charge > 0 {
+            append(
+                &mut tx,
+                org,
+                "usage",
+                -charge,
+                bal - charge,
+                ref_type,
+                ref_id,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(charge)
+    }
+}

@@ -1,0 +1,51 @@
+name: Watchdog
+
+# GitHub may start scheduled runs late and can skip them under load, so this only watches. It never
+# sends messages: the WhatsApp service does its own scheduling from the database.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"   # every 15 minutes, off the top of the hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # Does nothing until the live address is set as a repository variable.
+    if: ${{ vars.JINZ_API_URL != '' }}
+    steps:
+      - name: Ask the API how the engine is doing
+        id: health
+        env:
+          API: ${{ vars.JINZ_API_URL }}
+          ADMIN_PASSWORD: ${{ secrets.JINZ_ADMIN_PASSWORD }}
+        run: |
+          set -u
+          curl -fsS --max-time 20 "$API/health" > /dev/null || { echo "down=api" >> "$GITHUB_OUTPUT"; echo "summary=The API did not answer." >> "$GITHUB_OUTPUT"; exit 0; }
+          token=$(curl -fsS --max-time 20 -X POST "$API/admin/login" -H 'content-type: application/json' \
+                  -d "$(jq -n --arg p "$ADMIN_PASSWORD" '{password:$p}')" | jq -r .token)
+          report=$(curl -fsS --max-time 20 "$API/admin/health" -H "x-admin-token: $token")
+          echo "$report" | jq .
+          if [ "$(echo "$report" | jq -r .ok)" != "true" ]; then
+            echo "down=engine" >> "$GITHUB_OUTPUT"
+            echo "summary<<EOF" >> "$GITHUB_OUTPUT"
+            echo "$report" | jq -r '"Engine ok: \(.engine_ok). Heartbeat age: \(.engine_heartbeat_age_secs // "none")s. Stuck campaigns: \(.stuck_campaigns | length). Numbers needing attention: \(.numbers_needing_attention | length)."' >> "$GITHUB_OUTPUT"
+            echo "EOF" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open or update an issue when something is wrong
+        if: ${{ steps.health.outputs.down != '' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Watchdog: Jinz needs attention';
+            const body = `${{ steps.health.outputs.summary }}\n\nRun: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: 'open', labels: 'watchdog' });
+            const existing = open.find(i => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title, body, labels: ['watchdog'] });
+            }

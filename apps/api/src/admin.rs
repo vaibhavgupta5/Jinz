@@ -176,3 +176,29 @@ pub async fn adjust(
         Err(e) => Err(e.into()),
     }
 }
+
+/// For the GitHub watchdog: is the WhatsApp service alive, and is anything stuck?
+pub async fn health(State(s): State<AppState>, _a: Admin) -> Result<Json<Value>, ApiError> {
+    let db = |e: sqlx::Error| ApiError::from(DbError::from(e));
+    let beat: Option<f64> = sqlx::query_scalar(
+        "select extract(epoch from now() - beat_at)::float8 from engine_heartbeat where id = 1",
+    )
+    .fetch_optional(&s.db.pool)
+    .await
+    .map_err(db)?;
+    let stuck = sqlx::query(
+        "select c.id, c.name, round(extract(epoch from now() - (c.stats->>'next_send_at')::timestamptz) / 60)::int as minutes_late
+           from campaigns c where c.status = 'running' and (c.stats->>'next_send_at')::timestamptz < now() - interval '30 minutes'
+            and exists (select 1 from campaign_recipients r where r.campaign_id = c.id and r.status = 'pending' and (r.next_attempt_at is null or r.next_attempt_at <= now()))
+            and exists (select 1 from wa_accounts a where a.id = any(c.wa_account_ids) and a.status = 'connected')",
+    )
+    .fetch_all(&s.db.pool).await.map_err(db)?;
+    let stuck: Vec<Value> = stuck.iter().map(|r| json!({ "id": r.get::<Uuid, _>("id"), "name": r.get::<String, _>("name"), "minutes_late": r.get::<Option<i32>, _>("minutes_late") })).collect();
+    let down = sqlx::query("select o.name as org, coalesce(a.display_name, 'WhatsApp') as number, a.status from wa_accounts a join orgs o on o.id = a.org_id where a.status in ('logged_out','reconnecting','banned_suspected')")
+        .fetch_all(&s.db.pool).await.map_err(db)?;
+    let down: Vec<Value> = down.iter().map(|r| json!({ "workspace": r.get::<String, _>("org"), "number": r.get::<String, _>("number"), "status": r.get::<String, _>("status") })).collect();
+    let engine_ok = beat.is_some_and(|b| b < 120.0);
+    Ok(Json(
+        json!({ "ok": engine_ok && stuck.is_empty(), "engine_ok": engine_ok, "engine_heartbeat_age_secs": beat, "stuck_campaigns": stuck, "numbers_needing_attention": down }),
+    ))
+}

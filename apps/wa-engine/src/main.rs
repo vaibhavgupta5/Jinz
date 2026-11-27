@@ -7,11 +7,11 @@
 //! Sessions are stored as SQLite files in WA_DATA_DIR (a Docker volume). See docs/DECISIONS.md.
 
 use jinz_api::automation;
-use jinz_api::engine::{self, Pacing};
+use jinz_api::engine;
 use jinz_db::Db;
-use jinz_wa::{SendError, Sender, Speed};
+use jinz_wa::{SendError, Sender};
 use sqlx::Row;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -53,7 +53,6 @@ struct Ctx {
     db: Db,
     registry: Registry,
     data_dir: PathBuf,
-    inflight: Arc<Mutex<HashSet<Uuid>>>,
 }
 
 fn session_file(ctx: &Ctx, id: Uuid) -> PathBuf {
@@ -76,7 +75,6 @@ async fn main() {
         db: Db::connect(&url).await.expect("connect to database"),
         registry: Arc::new(Mutex::new(HashMap::new())),
         data_dir,
-        inflight: Arc::new(Mutex::new(HashSet::new())),
     });
     info!("wa-engine started");
     loop {
@@ -89,9 +87,32 @@ async fn main() {
         if let Err(e) = automation::run_due(&ctx.db, chrono::Utc::now()).await {
             warn!(error = ?e, "automations");
         }
-        if let Err(e) = start_campaigns(&ctx).await {
-            warn!(error = %e, "campaigns");
+        // One step for every running campaign: pacing, retries, numbers, schedules and costs live in the engine.
+        let send = |account: Uuid, phone: String, text: String| {
+            let client = ctx.registry.lock().unwrap().get(&account).cloned();
+            async move {
+                match client {
+                    Some(c) => WaSender(c).send_text(&phone, &text).await,
+                    None => Err(SendError::NotConnected),
+                }
+            }
+        };
+        match engine::tick(&ctx.db, chrono::Utc::now(), &send).await {
+            Ok(r) if r.sent + r.failed + r.retry_scheduled + r.finished > 0 => {
+                info!(
+                    sent = r.sent,
+                    failed = r.failed,
+                    retry = r.retry_scheduled,
+                    finished = r.finished,
+                    "campaign tick"
+                );
+            }
+            Ok(_) => {}
+            Err(e) => warn!(error = ?e, "campaigns"),
         }
+        let _ = sqlx::query("insert into engine_heartbeat (id, beat_at) values (1, now()) on conflict (id) do update set beat_at = now()")
+            .execute(&ctx.db.pool)
+            .await;
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
 }
@@ -281,37 +302,6 @@ async fn dispatch_queued(ctx: &Arc<Ctx>) -> Result<(), sqlx::Error> {
         .bind(err)
         .execute(&ctx.db.pool)
         .await?;
-    }
-    Ok(())
-}
-
-/// Run each running campaign in its own task, once.
-async fn start_campaigns(ctx: &Arc<Ctx>) -> Result<(), sqlx::Error> {
-    let rows = sqlx::query(
-        "select c.id, c.org_id, a.id as account, a.speed_preset from campaigns c
-         join wa_accounts a on a.id = c.wa_account_ids[1] where c.status = 'running'",
-    )
-    .fetch_all(&ctx.db.pool)
-    .await?;
-    for r in rows {
-        let (id, org, account): (Uuid, Uuid, Uuid) =
-            (r.get("id"), r.get("org_id"), r.get("account"));
-        let client = ctx.registry.lock().unwrap().get(&account).cloned();
-        let Some(client) = client else { continue };
-        if !ctx.inflight.lock().unwrap().insert(id) {
-            continue;
-        }
-        let speed = Speed::parse(&r.get::<String, _>("speed_preset"));
-        let ctx2 = ctx.clone();
-        tokio::spawn(async move {
-            match engine::run(&ctx2.db, org, id, &WaSender(client), Pacing::Human(speed)).await {
-                Ok(res) => {
-                    info!(campaign = %id, sent = res.sent, failed = res.failed, finished = res.finished, "campaign pass")
-                }
-                Err(e) => warn!(campaign = %id, error = ?e, "campaign failed"),
-            }
-            ctx2.inflight.lock().unwrap().remove(&id);
-        });
     }
     Ok(())
 }

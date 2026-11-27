@@ -102,10 +102,7 @@ pub async fn import(
                         .filter(|t| !t.is_empty()),
                 ),
                 _ => {
-                    fields.insert(
-                        headers[n].trim().to_string(),
-                        Value::String(val.to_string()),
-                    );
+                    fields.insert(clean_header(&headers[n]), Value::String(val.to_string()));
                 }
             }
         }

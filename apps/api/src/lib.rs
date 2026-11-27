@@ -26,6 +26,7 @@ pub fn app(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/admin/login", post(admin::login))
         .route("/admin/orgs", get(admin::orgs))
+        .route("/admin/health", get(admin::health))
         .route("/admin/orgs/{org_id}/ledger", get(admin::ledger))
         .route("/admin/orgs/{org_id}/credits", post(admin::adjust))
         .route(
@@ -58,6 +59,19 @@ pub fn app(state: AppState) -> Router {
             "/orgs/{org_id}/campaigns/{id}",
             get(campaigns::detail).put(campaigns::update),
         )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}/retry",
+            post(campaigns::retry),
+        )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}/winner",
+            post(campaigns::winner),
+        )
+        .route(
+            "/orgs/{org_id}/campaigns/{id}/clone",
+            post(campaigns::clone),
+        )
+        .route("/orgs/{org_id}/campaigns/{id}/check", get(campaigns::check))
         .route(
             "/orgs/{org_id}/campaigns/{id}/estimate",
             get(campaigns::estimate),

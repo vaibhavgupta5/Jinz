@@ -2,6 +2,8 @@
 //! human-like pacing, and a `Sender` trait. The real QR-linked sender (whatsapp-rust) will
 //! implement `Sender`; tests and dev use `FakeSender`.
 
+pub mod plan;
+
 use rand::Rng;
 use std::collections::HashMap;
 use std::sync::Mutex;
