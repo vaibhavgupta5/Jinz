@@ -11,7 +11,7 @@ import { Toolbar } from "@/components/app/toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ContactSheet } from "@/components/app/contact-sheet";
@@ -118,6 +118,7 @@ export function pasteToCsv(text: string): { csv: string; count: number } {
 
 function ImportDialog() {
   const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"file" | "paste">("file");
   const [fileCsv, setFileCsv] = useState("");
   const [fileName, setFileName] = useState("");
@@ -130,29 +131,32 @@ function ImportDialog() {
   const run = useMutation({
     mutationFn: () => api<ImportResult>(orgPath("/contacts/import"), { method: "POST", body: { csv, tag: tag || null, wa_opted_in: optedIn } }),
     onSuccess: async (r) => {
-      setResult(r);
       toast.success(`${r.created} added, ${r.updated} updated`);
+      // Close when everything went in; stay open only to show rows that were skipped.
+      if (r.invalid.length === 0) setOpen(false); else setResult(r);
       await Promise.all([qc.invalidateQueries({ queryKey: ["contacts"] }), qc.invalidateQueries({ queryKey: ["report"] })]);
     },
     onError: (e) => toast.error((e as Error).message),
   });
   return (
-    <Dialog onOpenChange={(o) => { if (!o) { setResult(null); setFileCsv(""); setFileName(""); setPasted(""); } }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setTag(""); setOptedIn(false); setResult(null); setFileCsv(""); setFileName(""); setPasted(""); } }}>
       <DialogTrigger asChild>
         <Button variant="brand"><Upload /> Add contacts</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Add contacts</DialogTitle>
           <DialogDescription>Upload a spreadsheet or paste a list. We tidy the numbers and skip repeats.</DialogDescription>
         </DialogHeader>
 
-        <section aria-label="What to include" className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold">What to include</h3>
-            <Button type="button" variant="outline" size="sm" onClick={downloadSample}><Download /> Download sample file</Button>
-          </div>
-          <div className="overflow-hidden rounded-lg border">
+        <details className="group rounded-lg border bg-muted/30">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <span>Which columns can I include?</span>
+            <span className="text-xs font-normal text-muted-foreground group-open:hidden">Show</span>
+            <span className="hidden text-xs font-normal text-muted-foreground group-open:inline">Hide</span>
+          </summary>
+          <div className="space-y-3 border-t p-3">
+          <div className="overflow-hidden rounded-lg border bg-background">
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
                 <tr><th className="px-3 py-2 font-medium">Column</th><th className="px-3 py-2 font-medium">Needed?</th><th className="px-3 py-2 font-medium">Example</th></tr>
@@ -173,7 +177,9 @@ function ImportDialog() {
               </tbody>
             </table>
           </div>
-        </section>
+          <Button type="button" variant="outline" size="sm" onClick={downloadSample}><Download /> Download sample file</Button>
+          </div>
+        </details>
 
         <Tabs value={mode} onValueChange={(v) => { setMode(v as "file" | "paste"); setResult(null); }}>
           <TabsList className="grid w-full grid-cols-2">
@@ -196,7 +202,7 @@ function ImportDialog() {
           <Label htmlFor="tag">Tag everyone with (optional)</Label>
           <Input id="tag" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Diwali leads" />
         </div>
-        <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+        <label className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
           <Checkbox checked={optedIn} onCheckedChange={(v) => setOptedIn(v === true)} className="mt-0.5" />
           <span>These people agreed to get WhatsApp messages from me.</span>
         </label>
@@ -214,9 +220,12 @@ function ImportDialog() {
             ) : null}
           </div>
         ) : null}
-        <Button variant="brand" size="lg" className="w-full" disabled={!csv || run.isPending} onClick={() => run.mutate()}>
-          {run.isPending ? "Adding…" : "Add contacts"}
-        </Button>
+        <DialogFooter>
+          <DialogClose asChild><Button variant="outline">{result ? "Done" : "Cancel"}</Button></DialogClose>
+          <Button variant="brand" disabled={!csv || run.isPending} onClick={() => run.mutate()}>
+            {run.isPending ? "Adding…" : mode === "paste" && paste.count > 0 ? `Add ${paste.count} ${paste.count === 1 ? "person" : "people"}` : "Add contacts"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
