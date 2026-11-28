@@ -1,3 +1,4 @@
+import { LogoMark } from "@/components/app/logo";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Bot, ChevronsUpDown, Contact, Home, Inbox, Library, LogOut, Megaphone, Moon, Phone, Settings, Sun, Wallet, Workflow, Zap } from "lucide-react";
@@ -57,7 +58,7 @@ export function AppSidebar({ orgName, email, creditsPaise, onLogout }: { orgName
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-3 pt-3 group-data-[collapsible=icon]:px-2">
         <div className="flex items-center gap-2.5 px-1 py-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-brand-foreground" aria-hidden>J</span>
+          <LogoMark />
           <div className="min-w-0 group-data-[collapsible=icon]:hidden">
             <p className="truncate text-sm font-semibold leading-tight text-sidebar-accent-foreground">{orgName}</p>
             <p className="text-xs leading-tight text-sidebar-muted">Jinz workspace</p>

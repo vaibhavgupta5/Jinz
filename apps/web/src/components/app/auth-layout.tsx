@@ -1,3 +1,4 @@
+import { Logo } from "@/components/app/logo";
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 
@@ -18,10 +19,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-svh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="flex flex-col px-6 py-8 sm:px-12">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-brand text-sm font-bold text-brand-foreground" aria-hidden>J</span>
-          <span className="text-base font-semibold tracking-tight">Jinz</span>
-        </div>
+        <Logo />
         <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">{children}</main>
         <p className="text-xs text-muted-foreground">Jinz is not made by or connected to WhatsApp or Meta.</p>
       </div>
