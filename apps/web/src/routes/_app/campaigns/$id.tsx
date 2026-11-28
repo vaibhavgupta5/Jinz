@@ -4,7 +4,6 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, Pause, Play, Square } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/app/page-header";
 import { StatusBadge, type Tone } from "@/components/app/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
