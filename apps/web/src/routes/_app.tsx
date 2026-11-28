@@ -30,7 +30,7 @@ export const Route = createFileRoute("/_app")({
 });
 
 const sections: [string, string][] = [
-  ["/inbox", "Inbox"], ["/contacts", "Contacts"], ["/campaigns", "Campaigns"], ["/automations", "Automations"], ["/library", "Library"],
+  ["/inbox", "Inbox"], ["/contacts", "Contacts"], ["/campaigns", "Campaigns"], ["/flows", "Flows"], ["/automations", "Automations"], ["/library", "Library"],
   ["/calls", "Calls"], ["/agents", "AI agents"], ["/reports", "Reports"], ["/settings/billing", "Credits"], ["/settings", "Settings"],
 ];
 
@@ -76,7 +76,7 @@ function AppLayout() {
             </DropdownMenu>
           </div>
         </header>
-        <main id="main" tabIndex={-1} className={cn("mx-auto w-full flex-1 px-4 py-6 outline-none md:px-8 md:py-8", path.startsWith("/inbox") ? "max-w-none" : "max-w-[1200px]")}>
+        <main id="main" tabIndex={-1} className={cn("mx-auto w-full flex-1 px-4 py-6 outline-none md:px-8 md:py-8", path.startsWith("/inbox") || /^\/flows\/[^/]+/.test(path) ? "max-w-none" : "max-w-[1200px]")}>
           <Outlet />
         </main>
       </SidebarInset>

@@ -44,6 +44,29 @@ const routes: [RegExp, (m: RegExpMatchArray) => unknown][] = [
   [/\/conversations\/[^/]+\/messages$/, () => ({ messages })],
   [/\/contacts\/[^/]+\/notes$/, () => ({ notes: [{ id: "n1", body: "Interested in the annual plan. Follow up Friday.", created_at: iso(90) }] })],
   [/\/conversations(\?|$)/, () => ({ conversations })],
+  [/\/flows\/f\d\/runs$/, () => ({ counts: { waiting: 3, running: 1, done: 40, stopped: 2 }, runs: [
+    { id: "r1", node_id: "w", status: "waiting", wake_at: new Date(Date.now() + 3 * 3600000).toISOString(), note: null, steps: 3, name: "Asha Verma", phone: "+919810012345", started_at: iso(300), updated_at: iso(290) },
+    { id: "r2", node_id: null, status: "done", wake_at: null, note: null, steps: 6, name: "Rohit Mehta", phone: "+919820023456", started_at: iso(1500), updated_at: iso(60) },
+    { id: "r3", node_id: null, status: "stopped", wake_at: null, note: "They asked not to be messaged", steps: 2, name: null, phone: "+919850056789", started_at: iso(900), updated_at: iso(800) },
+  ] })],
+  [/\/flows\/f\d$/, () => ({ id: "f1", name: "Price enquiry follow-up", status: "draft", settings: {}, problems: [{ node_id: "no", message: "Send a message: write a message or pick a saved one." }],
+    graph: { nodes: [
+      { id: "t", type: "trigger_keyword", position: { x: 160, y: 0 }, data: { words: ["price", "rate"] } },
+      { id: "s1", type: "send", position: { x: 160, y: 150 }, data: { body: "Hi {name:there}, our plans start at ₹499. Want the full list?" } },
+      { id: "g", type: "tag", position: { x: 160, y: 300 }, data: { tag: "asked-price" } },
+      { id: "w", type: "wait_reply", position: { x: 160, y: 450 }, data: { minutes: 1440 } },
+      { id: "yes", type: "send", position: { x: -60, y: 630 }, data: { body: "Great! Here is the link: example.com/plans" } },
+      { id: "no", type: "send", position: { x: 380, y: 630 }, data: { body: "" } },
+      { id: "e", type: "end", position: { x: 160, y: 800 }, data: {} },
+    ], edges: [
+      { id: "1", source: "t", target: "s1" }, { id: "2", source: "s1", target: "g" }, { id: "3", source: "g", target: "w" },
+      { id: "4", source: "w", target: "yes", sourceHandle: "replied" }, { id: "5", source: "w", target: "no", sourceHandle: "timeout" },
+      { id: "6", source: "yes", target: "e" }, { id: "7", source: "no", target: "e" },
+    ] } })],
+  [/\/flows$/, () => ({ flows: [
+    { id: "f1", name: "Price enquiry follow-up", status: "on", steps: 7, trigger: "When someone writes a word", active: 4, done: 40, updated_at: iso(120), problems: 0 },
+    { id: "f2", name: "Diwali reminder", status: "draft", steps: 4, trigger: "At a date and time", active: 0, done: 0, updated_at: iso(60 * 30), problems: 2 },
+  ] })],
   [/\/contacts\/c\d$/, () => ({
     contact: { id: "c0", name: "Asha Verma", phone_e164: "+919810012345", email: "asha@example.com", tags: ["Diwali", "vip"], fields: { city: "Pune" }, wa_consent: "opted_in", source: "csv", created_at: iso(60 * 24 * 3) },
     conversations: [{ id: "v1", account: "Sales" }],

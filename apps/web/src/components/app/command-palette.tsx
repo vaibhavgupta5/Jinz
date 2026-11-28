@@ -13,6 +13,7 @@ const items = [
   { label: "Home", to: "/" },
   { label: "Inbox", to: "/inbox" },
   { label: "Campaigns", to: "/campaigns" },
+  { label: "Flows", to: "/flows" },
   { label: "Automations", to: "/automations" },
   { label: "Calls", to: "/calls" },
   { label: "AI agents", to: "/agents" },

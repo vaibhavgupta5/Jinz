@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Bot, ChevronsUpDown, Contact, Home, Inbox, Library, LogOut, Megaphone, Moon, Phone, Settings, Sun, Wallet, Zap } from "lucide-react";
+import { BarChart3, Bot, ChevronsUpDown, Contact, Home, Inbox, Library, LogOut, Megaphone, Moon, Phone, Settings, Sun, Wallet, Workflow, Zap } from "lucide-react";
 import { useTheme } from "next-themes";
 import {
   DropdownMenu,
@@ -33,6 +33,7 @@ const groups: { label: string | null; items: Item[] }[] = [
   { label: "Conversations", items: [{ to: "/inbox", label: "Inbox", icon: Inbox }, { to: "/contacts", label: "Contacts", icon: Contact }] },
   { label: "Reach out", items: [
     { to: "/campaigns", label: "Campaigns", icon: Megaphone },
+    { to: "/flows", label: "Flows", icon: Workflow },
     { to: "/automations", label: "Automations", icon: Zap },
     { to: "/library", label: "Library", icon: Library },
   ] },

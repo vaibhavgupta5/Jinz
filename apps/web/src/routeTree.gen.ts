@@ -27,6 +27,8 @@ import { Route as AppAutomationsNewRouteImport } from './routes/_app/automations
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
 import { Route as AppCampaignsIdRouteImport } from './routes/_app/campaigns/$id'
 import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
+import { Route as AppFlowsIndexRouteImport } from './routes/_app/flows/index'
+import { Route as AppFlowsIdRouteImport } from './routes/_app/flows/$id'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsBillingRouteImport } from './routes/_app/settings/billing'
 
@@ -119,6 +121,16 @@ const AppCampaignsNewRoute = AppCampaignsNewRouteImport.update({
   path: '/campaigns/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppFlowsIndexRoute = AppFlowsIndexRouteImport.update({
+  id: '/flows/',
+  path: '/flows/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFlowsIdRoute = AppFlowsIdRouteImport.update({
+  id: '/flows/$id',
+  path: '/flows/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   id: '/settings/',
   path: '/settings/',
@@ -146,9 +158,11 @@ export interface FileRoutesByFullPath {
   '/automations/new': typeof AppAutomationsNewRoute
   '/campaigns/$id': typeof AppCampaignsIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
+  '/flows/$id': typeof AppFlowsIdRoute
   '/settings/billing': typeof AppSettingsBillingRoute
   '/automations/': typeof AppAutomationsIndexRoute
   '/campaigns/': typeof AppCampaignsIndexRoute
+  '/flows/': typeof AppFlowsIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -167,9 +181,11 @@ export interface FileRoutesByTo {
   '/automations/new': typeof AppAutomationsNewRoute
   '/campaigns/$id': typeof AppCampaignsIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
+  '/flows/$id': typeof AppFlowsIdRoute
   '/settings/billing': typeof AppSettingsBillingRoute
   '/automations': typeof AppAutomationsIndexRoute
   '/campaigns': typeof AppCampaignsIndexRoute
+  '/flows': typeof AppFlowsIndexRoute
   '/settings': typeof AppSettingsIndexRoute
 }
 export interface FileRoutesById {
@@ -190,9 +206,11 @@ export interface FileRoutesById {
   '/_app/automations/new': typeof AppAutomationsNewRoute
   '/_app/campaigns/$id': typeof AppCampaignsIdRoute
   '/_app/campaigns/new': typeof AppCampaignsNewRoute
+  '/_app/flows/$id': typeof AppFlowsIdRoute
   '/_app/settings/billing': typeof AppSettingsBillingRoute
   '/_app/automations/': typeof AppAutomationsIndexRoute
   '/_app/campaigns/': typeof AppCampaignsIndexRoute
+  '/_app/flows/': typeof AppFlowsIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
 }
 export interface FileRouteTypes {
@@ -213,9 +231,11 @@ export interface FileRouteTypes {
     | '/automations/new'
     | '/campaigns/$id'
     | '/campaigns/new'
+    | '/flows/$id'
     | '/settings/billing'
     | '/automations/'
     | '/campaigns/'
+    | '/flows/'
     | '/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -234,9 +254,11 @@ export interface FileRouteTypes {
     | '/automations/new'
     | '/campaigns/$id'
     | '/campaigns/new'
+    | '/flows/$id'
     | '/settings/billing'
     | '/automations'
     | '/campaigns'
+    | '/flows'
     | '/settings'
   id:
     | '__root__'
@@ -256,9 +278,11 @@ export interface FileRouteTypes {
     | '/_app/automations/new'
     | '/_app/campaigns/$id'
     | '/_app/campaigns/new'
+    | '/_app/flows/$id'
     | '/_app/settings/billing'
     | '/_app/automations/'
     | '/_app/campaigns/'
+    | '/_app/flows/'
     | '/_app/settings/'
   fileRoutesById: FileRoutesById
 }
@@ -398,6 +422,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCampaignsNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/flows/': {
+      id: '/_app/flows/'
+      path: '/flows'
+      fullPath: '/flows/'
+      preLoaderRoute: typeof AppFlowsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/flows/$id': {
+      id: '/_app/flows/$id'
+      path: '/flows/$id'
+      fullPath: '/flows/$id'
+      preLoaderRoute: typeof AppFlowsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/': {
       id: '/_app/settings/'
       path: '/settings'
@@ -427,9 +465,11 @@ interface AppRouteChildren {
   AppAutomationsNewRoute: typeof AppAutomationsNewRoute
   AppCampaignsIdRoute: typeof AppCampaignsIdRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
+  AppFlowsIdRoute: typeof AppFlowsIdRoute
   AppSettingsBillingRoute: typeof AppSettingsBillingRoute
   AppAutomationsIndexRoute: typeof AppAutomationsIndexRoute
   AppCampaignsIndexRoute: typeof AppCampaignsIndexRoute
+  AppFlowsIndexRoute: typeof AppFlowsIndexRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
 }
 
@@ -445,9 +485,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppAutomationsNewRoute: AppAutomationsNewRoute,
   AppCampaignsIdRoute: AppCampaignsIdRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,
+  AppFlowsIdRoute: AppFlowsIdRoute,
   AppSettingsBillingRoute: AppSettingsBillingRoute,
   AppAutomationsIndexRoute: AppAutomationsIndexRoute,
   AppCampaignsIndexRoute: AppCampaignsIndexRoute,
+  AppFlowsIndexRoute: AppFlowsIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
 }
 
