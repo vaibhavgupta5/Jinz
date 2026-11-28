@@ -52,6 +52,18 @@ function preview(body: string, nameMissing: boolean, fallback: string): string {
   });
 }
 
+/** Words in single braces with no "|" and no fallback are read as contact fields, and come out empty when the person has none. */
+function oddFields(body: string): string[] {
+  const out: string[] = [];
+  for (const m of body.matchAll(/\{([^}|]*)\}/g)) {
+    const inner = m[1];
+    if (inner.includes(":")) continue;
+    const k = inner.trim();
+    if (k && k !== "name" && k !== "phone" && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
 type Variant = { key: string; body: string };
 
 function NewCampaign() {
@@ -266,6 +278,11 @@ function NewCampaign() {
                   <div className="space-y-2">
                     <Label htmlFor="body" className="sr-only">Message</Label>
                     <Textarea id="body" rows={9} value={body} onChange={(e) => updateVariant(active, e.target.value)} placeholder="Write your message here…" className="text-[0.9375rem] leading-relaxed" />
+                    {oddFields(body).length > 0 ? (
+                      <p role="status" className="rounded-md bg-warning/20 px-3 py-2 text-sm">
+                        {oddFields(body).map((f) => `{${f}}`).join(", ")} is read as a contact field, so it will be left out for anyone without it. For plain text, remove the braces. For a choice between words, write {"{Hi|Hello}"}. For a fallback, write {`{${oddFields(body)[0]}:word}`}.
+                      </p>
+                    ) : null}
                     <p className="tabular text-right text-xs text-muted-foreground">{body.length} characters</p>
                   </div>
                   <div className="rounded-lg border p-4">
