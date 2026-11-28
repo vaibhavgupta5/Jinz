@@ -90,7 +90,7 @@ function Numbers() {
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-muted-foreground">Inbox shows</span>
                 <select value={a.inbox_scope ?? "known"} onChange={(e) => speed.mutate({ id: a.id, scope: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-sm text-foreground">
-                  <option value="known">Only my contacts</option><option value="all">Everyone who writes</option>
+                  <option value="known">Only people I messaged</option><option value="all">Everyone who writes</option>
                 </select>
               </label>
               {a.status === "connected" ? (

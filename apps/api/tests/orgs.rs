@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
-const MIGRATIONS: [&str; 11] = [
+const MIGRATIONS: [&str; 12] = [
     include_str!("../../../supabase/tests/prelude.sql"),
     include_str!("../../../supabase/migrations/20260101000001_tenancy.sql"),
     include_str!("../../../supabase/migrations/20260101000002_whatsapp_contacts.sql"),
@@ -26,6 +26,7 @@ const MIGRATIONS: [&str; 11] = [
     include_str!("../../../supabase/migrations/20260101000008_wa_connect.sql"),
     include_str!("../../../supabase/migrations/20260101000009_campaign_engine_v2.sql"),
     include_str!("../../../supabase/migrations/20260101000010_flows.sql"),
+    include_str!("../../../supabase/migrations/20260101000011_inbox_scope.sql"),
 ];
 
 struct Harness {
@@ -531,7 +532,7 @@ async fn parallel_holds_cannot_overspend() {
 async fn wa_account(h: &Harness, org: &str, cap: i32) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
-        "insert into wa_accounts (id, org_id, status, daily_cap) values ($1, $2, 'connected', $3)",
+        "insert into wa_accounts (id, org_id, status, daily_cap, inbox_scope) values ($1, $2, 'connected', $3, 'all')",
     )
     .bind(id)
     .bind(org.parse::<Uuid>().unwrap())
@@ -770,6 +771,43 @@ async fn razorpay_webhook_needs_signature_and_credits_once() {
         10_000,
         "18% GST removed, credited once"
     );
+}
+
+#[tokio::test]
+async fn inbox_keeps_out_people_we_never_messaged() {
+    let h = harness!();
+    let (_, org, _) = org_with_owner(&h, "k@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+    sqlx::query("update wa_accounts set inbox_scope = 'known' where id = $1")
+        .bind(acct)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    assert!(!db
+        .accepts_inbound(org_id, acct, "+919833333333")
+        .await
+        .unwrap());
+    // Once we have sent them something, their replies count.
+    let ing = db
+        .ingest_inbound(org_id, acct, "+919833333333", "hello", "k1")
+        .await
+        .unwrap();
+    sqlx::query("insert into messages (org_id, conversation_id, direction, kind, body, status, sent_by) values ($1,$2,'out','text','hi','sent','automation')")
+        .bind(org_id)
+        .bind(ing.conversation_id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    assert!(db
+        .accepts_inbound(org_id, acct, "+919833333333")
+        .await
+        .unwrap());
+    assert!(!db
+        .accepts_inbound(org_id, acct, "+919844444444")
+        .await
+        .unwrap());
 }
 
 #[tokio::test]

@@ -5,7 +5,6 @@ import { Check, CheckCheck, Clock, Inbox as InboxIcon, Send, TriangleAlert } fro
 import { toast } from "sonner";
 import { AvatarInitial } from "@/components/app/avatar-initial";
 import { StatusBadge } from "@/components/app/status-badge";
-import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,10 +35,10 @@ function InboxPage() {
   const current = rows.find((c) => c.id === selected) ?? null;
 
   return (
-    <div className="flex h-[calc(100svh-7.5rem)] min-h-96 flex-col">
-      <PageHeader title="Inbox" description="Every WhatsApp chat your team handles, in one place." />
-      <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border bg-card md:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_17rem]">
-        <aside className={cn("flex min-h-0 flex-col border-r", current && "max-md:hidden")} aria-label="Conversations">
+    <div className="flex h-[calc(100svh-3.5rem-3rem)] min-h-96 flex-col md:h-[calc(100svh-3.5rem-4rem)]">
+      <h1 className="sr-only">Inbox</h1>
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border bg-card md:grid-cols-[20rem_minmax(0,1fr)]">
+        <aside className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden border-r", current && "max-md:hidden")} aria-label="Conversations">
           <div className="space-y-2 border-b p-3">
             <div className="flex gap-1 rounded-md bg-muted p-0.5 text-sm" role="tablist">
               {(["open", "closed"] as const).map((t) => (
@@ -85,19 +84,19 @@ function InboxPage() {
             ))}
             {rows.length === 0 && !list.isLoading ? (
               <li className="p-6 text-center text-sm text-muted-foreground">
-                {tab === "open" ? "No open chats. New messages from customers will show up here." : "No closed chats yet."}
+                {tab === "open" ? "No chats yet. When people you have messaged through a campaign or automation reply, they show up here." : "No closed chats yet."}
               </li>
             ) : null}
           </ul>
         </aside>
-        <section className={cn("min-h-0 xl:col-span-2 xl:grid xl:grid-cols-subgrid", !current && "max-md:hidden")} aria-label="Chat">
+        <section className={cn("min-h-0 min-w-0 overflow-hidden xl:grid xl:grid-cols-[minmax(0,1fr)_17rem] xl:grid-rows-[minmax(0,1fr)]", !current && "max-md:hidden")} aria-label="Chat">
           {current ? (
             <>
               <Thread key={current.id} conv={current} onBack={() => setSelected(null)} />
               <Details key={`d-${current.id}`} conv={current} />
             </>
           ) : (
-            <div className="flex h-full flex-col items-center xl:col-span-2 justify-center gap-2 p-6 text-center">
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center xl:col-span-2">
               <InboxIcon className="size-8 text-muted-foreground/60" aria-hidden />
               <p className="text-sm font-medium">Pick a chat</p>
               <p className="max-w-xs text-sm text-muted-foreground">Choose a conversation on the left to read it and reply.</p>
@@ -119,7 +118,7 @@ function Tick({ status }: { status: string }) {
 function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
   const qc = useQueryClient();
   const [text, setText] = useState("");
-  const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const msgs = useQuery({
     queryKey: ["messages", conv.id],
     queryFn: () => api<{ messages: Message[] }>(orgPath(`/conversations/${conv.id}/messages`)),
@@ -128,7 +127,8 @@ function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
   const quick = useQuery(q.quick());
   const messages = msgs.data?.messages ?? [];
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
   const send = useMutation({
@@ -145,7 +145,7 @@ function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
   const optedOut = conv.wa_consent === "opted_out";
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <header className="flex items-center gap-3 border-b px-4 py-2.5">
         <Button variant="ghost" size="sm" className="md:hidden" onClick={onBack}>Back</Button>
         <div className="min-w-0 flex-1">
@@ -154,7 +154,7 @@ function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
         </div>
         <Button variant="outline" size="sm" onClick={() => close.mutate()}>{conv.status === "open" ? "Close chat" : "Reopen"}</Button>
       </header>
-      <div role="log" aria-live="polite" aria-label="Messages" className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-muted/40 p-4">
+      <div ref={scroller} role="log" aria-live="polite" aria-label="Messages" className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-muted/40 p-4">
         {messages.map((m) => (
           <div key={m.id} className={cn("flex", m.direction === "out" ? "justify-end" : "justify-start")}>
             <div className={cn("max-w-[75%] rounded-lg px-3 py-2 text-sm", m.direction === "out" ? "bg-brand/15" : "border bg-background")}>
@@ -167,7 +167,6 @@ function Thread({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
             </div>
           </div>
         ))}
-        <div ref={bottom} />
       </div>
       <footer className="border-t p-3">
         {optedOut ? (

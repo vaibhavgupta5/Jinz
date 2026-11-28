@@ -57,8 +57,8 @@ pub fn is_opt_out(text: &str) -> bool {
 }
 
 impl Db {
-    /// Should this incoming chat go to Inbox? With the number set to "known", only people already in
-    /// Contacts (added, imported or messaged by a campaign) count; strangers and personal chats are skipped.
+    /// Should this incoming chat go to Inbox? With the number set to "known", only people we have already
+    /// messaged (campaign, automation, flow or a reply) count; strangers and personal chats are skipped.
     pub async fn accepts_inbound(
         &self,
         org: Uuid,
@@ -75,9 +75,8 @@ impl Db {
         }
         let known: Option<i32> = sqlx::query_scalar(
             "select 1 from contacts c where c.org_id = $1 and c.phone_e164 = $2
-               and (c.source is distinct from 'whatsapp'
-                    or exists (select 1 from conversations cv join messages m on m.conversation_id = cv.id
-                               where cv.contact_id = c.id and m.direction = 'out'))",
+               and exists (select 1 from conversations cv join messages m on m.conversation_id = cv.id
+                           where cv.contact_id = c.id and m.direction = 'out')",
         )
         .bind(org)
         .bind(from_e164)
@@ -135,7 +134,9 @@ impl Db {
         let rows = sqlx::query("select cv.id, cv.contact_id, c.name, c.phone_e164, c.wa_consent, a.display_name as account_name, c.source as contact_source, c.tags, cv.status, cv.assignee_id, cv.unread_count, cv.last_message_at,
                 (select body from messages m where m.conversation_id = cv.id order by m.created_at desc limit 1) as preview
               from conversations cv join contacts c on c.id = cv.contact_id join wa_accounts a on a.id = cv.wa_account_id
-              where cv.org_id = $1 and cv.status = $2 order by cv.last_message_at desc nulls last limit $3")
+              where cv.org_id = $1 and cv.status = $2
+                and (a.inbox_scope = 'all' or exists (select 1 from messages mo where mo.conversation_id = cv.id and mo.direction = 'out'))
+              order by cv.last_message_at desc nulls last limit $3")
             .bind(org).bind(status).bind(limit.clamp(1, 200)).fetch_all(&self.pool).await?;
         Ok(rows
             .iter()
