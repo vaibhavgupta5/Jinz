@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/app/confirm";
 import { useState } from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,6 +30,7 @@ const recipientTone: Record<string, { tone: Tone; label: string }> = {
 const kindLabel: Record<string, string> = { permanent: "Cannot be delivered", transient: "Network or timeout", unknown: "Unclear error", uncertain: "Service stopped while sending" };
 
 function CampaignPage() {
+  const ask = useConfirm();
   const { id } = Route.useParams();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -92,7 +94,7 @@ function CampaignPage() {
               {c.status === "draft" ? <Button variant="brand" onClick={() => act.mutate("launch")}>Start sending</Button> : null}
               {c.status === "running" ? <Button variant="outline" onClick={() => act.mutate("pause")}>Pause</Button> : null}
               {c.status === "paused" && !c.awaiting_winner ? <Button variant="brand" onClick={() => act.mutate("resume")}>Resume</Button> : null}
-              {["running", "paused", "scheduled"].includes(c.status) ? <Button variant="ghost" onClick={() => confirm("Stop this campaign for good? Messages not yet sent will not be sent.") && act.mutate("stop")}>Stop</Button> : null}
+              {["running", "paused", "scheduled"].includes(c.status) ? <Button variant="ghost" onClick={() => ask("Messages not yet sent will not be sent. Unused credits come back to you.", { title: "Stop this campaign for good?", confirmLabel: "Stop campaign" }).then((ok) => ok && act.mutate("stop"))}>Stop</Button> : null}
             </>
           }
         />
@@ -116,7 +118,7 @@ function CampaignPage() {
         <section aria-labelledby="win" className="space-y-3 rounded-lg border border-brand bg-accent/50 p-5">
           <h2 id="win" className="text-base font-semibold">The test is done. Pick the version for everyone else.</h2>
           <p className="text-sm text-muted-foreground">{n("held")} people have not been messaged yet. They will get the version you choose.{small ? " Each version reached fewer than 500 people, so the difference may be luck. Treat it as a hint." : ""}</p>
-          <div className="flex flex-wrap gap-2">{variants.map((v) => <Button key={v.key} variant="brand" disabled={winner.isPending} onClick={() => confirm(`Send version ${v.key} to the other ${n("held")} people?`) && winner.mutate(v.key)}>Send version {v.key}</Button>)}</div>
+          <div className="flex flex-wrap gap-2">{variants.map((v) => <Button key={v.key} variant="brand" disabled={winner.isPending} onClick={() => ask(`The other ${n("held")} people will each get version ${v.key}.`, { title: `Send version ${v.key} to everyone else?`, confirmLabel: `Send version ${v.key}`, danger: false }).then((ok) => ok && winner.mutate(v.key))}>Send version {v.key}</Button>)}</div>
         </section>
       ) : null}
 

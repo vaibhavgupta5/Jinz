@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/app/confirm";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ const who = (m: ContactDetail["messages"][number]) =>
   m.direction === "in" ? "They wrote" : m.sent_by === "campaign" ? `Campaign${m.campaign ? `: ${m.campaign}` : ""}` : m.sent_by === "automation" ? "Automation" : "Your team";
 
 export function ContactSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const ask = useConfirm();
   const qc = useQueryClient();
   const detail = useQuery({
     queryKey: ["contact", id],
@@ -119,7 +121,7 @@ export function ContactSheet({ id, onClose }: { id: string | null; onClose: () =
             </section>
 
             <div className="border-t pt-6">
-              <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => confirm("Delete this contact and their chats? This cannot be undone.") && remove.mutate()}>Delete contact</Button>
+              <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => ask("Their chats and notes are deleted too. This cannot be undone.", { title: "Delete this contact?", confirmLabel: "Delete contact" }).then((ok) => ok && remove.mutate())}>Delete contact</Button>
             </div>
           </div>
         )}

@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/app/confirm";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Zap } from "lucide-react";
@@ -23,6 +24,7 @@ export function describe(a: Pick<Automation, "trigger" | "steps">): string {
 }
 
 function AutomationsPage() {
+  const ask = useConfirm();
   const qc = useQueryClient();
   const list = useQuery(q.automations());
   const refresh = () => qc.invalidateQueries({ queryKey: ["automations"] });
@@ -54,7 +56,7 @@ function AutomationsPage() {
               <Button asChild variant="outline" size="sm"><Link to="/automations/$id" params={{ id: a.id }}>Edit</Link></Button>
               <span className="tabular hidden text-sm text-muted-foreground sm:inline">{a.runs} {a.runs === 1 ? "run" : "runs"}</span>
               <Switch checked={a.status === "on"} onCheckedChange={(on) => toggle.mutate({ id: a.id, on })} aria-label={`${a.name} is ${a.status === "on" ? "on" : "off"}`} />
-              <Button variant="ghost" size="icon" aria-label={`Delete ${a.name}`} onClick={() => confirm(`Delete "${a.name}"?`) && del.mutate(a.id)}><Trash2 /></Button>
+              <Button variant="ghost" size="icon" aria-label={`Delete ${a.name}`} onClick={() => ask("People already in it finish their steps.", { title: `Delete "${a.name}"?`, confirmLabel: "Delete" }).then((ok) => ok && del.mutate(a.id))}><Trash2 /></Button>
             </li>
           ))}
         </ul>

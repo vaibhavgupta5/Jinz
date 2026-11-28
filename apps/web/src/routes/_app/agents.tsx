@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/app/confirm";
 import { useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ const empty = { name: "", language: "hinglish" as Agent["language"], greeting: "
 const providerName: Record<string, string> = { gemini: "Google Gemini", openai: "OpenAI", anthropic: "Anthropic Claude" };
 
 function AgentsPage() {
+  const ask = useConfirm();
   const qc = useQueryClient();
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api<{ agents: Agent[] }>(orgPath("/agents")) });
   const templates = useQuery({ queryKey: ["agent-templates"], queryFn: () => api<{ templates: Template[] }>("/agent-templates"), staleTime: Infinity });
@@ -87,7 +89,7 @@ function AgentsPage() {
               </div>
               {a.has_key ? <StatusBadge tone="success" label="AI key added" /> : <Link to="/settings" className="text-sm underline underline-offset-4"><StatusBadge tone="warning" label="Needs an AI key" /></Link>}
               <Button size="sm" variant="outline" onClick={() => setForm({ id: a.id, name: a.name, language: a.language, greeting: a.greeting, instructions: a.instructions, knowledge: a.knowledge, provider: a.provider })}>Edit</Button>
-              <Button size="icon" variant="ghost" aria-label={`Delete ${a.name}`} onClick={() => confirm(`Delete "${a.name}"?`) && del.mutate(a.id)}><Trash2 /></Button>
+              <Button size="icon" variant="ghost" aria-label={`Delete ${a.name}`} onClick={() => ask("Its settings will be lost.", { title: `Delete "${a.name}"?`, confirmLabel: "Delete" }).then((ok) => ok && del.mutate(a.id))}><Trash2 /></Button>
             </li>
           ))}
         </ul>

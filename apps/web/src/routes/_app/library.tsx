@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/app/confirm";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,6 +36,7 @@ function LibraryPage() {
 }
 
 function Section({ path, query, nameLabel, namePlaceholder, help }: { path: string; query: ReturnType<typeof q.templates>; nameLabel: string; namePlaceholder: string; help: string }) {
+  const ask = useConfirm();
   const qc = useQueryClient();
   const list = useQuery(query);
   const [name, setName] = useState("");
@@ -60,7 +62,7 @@ function Section({ path, query, nameLabel, namePlaceholder, help }: { path: stri
                   <p className="text-sm font-medium">{i.name}</p>
                   <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{i.body}</p>
                 </div>
-                <Button variant="ghost" size="icon" aria-label={`Delete ${i.name}`} onClick={() => confirm(`Delete "${i.name}"?`) && del.mutate(i.id)}><Trash2 /></Button>
+                <Button variant="ghost" size="icon" aria-label={`Delete ${i.name}`} onClick={() => ask("Campaigns already using it keep their own copy.", { title: `Delete "${i.name}"?`, confirmLabel: "Delete" }).then((ok) => ok && del.mutate(i.id))}><Trash2 /></Button>
               </li>
             ))}
           </ul>

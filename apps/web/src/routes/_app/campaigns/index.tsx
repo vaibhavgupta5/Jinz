@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/app/confirm";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Megaphone, Plus } from "lucide-react";
@@ -14,6 +15,7 @@ import { formatPaise } from "@/lib/format";
 export const Route = createFileRoute("/_app/campaigns/")({ component: CampaignsPage });
 
 function CampaignsPage() {
+  const ask = useConfirm();
   const qc = useQueryClient();
   const list = useQuery({
     queryKey: ["campaigns"],
@@ -77,7 +79,7 @@ function CampaignsPage() {
                       {c.status === "draft" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "launch" })}>Start</Button> : null}
                       {c.status === "running" ? <Button size="sm" variant="outline" onClick={() => act.mutate({ id: c.id, what: "pause" })}>Pause</Button> : null}
                       {c.status === "paused" ? <Button size="sm" variant="brand" onClick={() => act.mutate({ id: c.id, what: "resume" })}>Resume</Button> : null}
-                      {c.status === "running" || c.status === "paused" ? <Button size="sm" variant="ghost" onClick={() => confirm("Stop this campaign for good? Messages not yet sent will not be sent.") && act.mutate({ id: c.id, what: "stop" })}>Stop</Button> : null}
+                      {c.status === "running" || c.status === "paused" ? <Button size="sm" variant="ghost" onClick={() => ask("Messages not yet sent will not be sent. Unused credits come back to you.", { title: `Stop "${c.name}" for good?`, confirmLabel: "Stop campaign" }).then((ok) => ok && act.mutate({ id: c.id, what: "stop" }))}>Stop</Button> : null}
                     </span>
                   </TableCell>
                 </TableRow>

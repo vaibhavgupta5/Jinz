@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/app/confirm";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,6 +50,7 @@ const accountStatus: Record<string, { tone: Tone; label: string }> = {
 };
 
 function Numbers() {
+  const ask = useConfirm();
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [connecting, setConnecting] = useState<WaAccount | null>(null);
@@ -86,7 +88,7 @@ function Numbers() {
                 </select>
               </label>
               {a.status === "connected" ? (
-                <Button size="sm" variant="ghost" onClick={() => confirm(`Disconnect ${a.display_name ?? "this number"}? You can link it again later.`) && logout.mutate(a.id)}>Disconnect</Button>
+                <Button size="sm" variant="ghost" onClick={() => ask(`You can link ${a.display_name ?? "this number"} again later by scanning a new code.`, { title: `Disconnect ${a.display_name ?? "this number"}?`, confirmLabel: "Disconnect" }).then((ok) => ok && logout.mutate(a.id))}>Disconnect</Button>
               ) : (
                 <Button size="sm" variant="brand" onClick={() => setConnecting(a)}>Connect</Button>
               )}
@@ -151,6 +153,7 @@ const providers = [
 ];
 
 function AiKeys() {
+  const ask = useConfirm();
   const qc = useQueryClient();
   const keys = useQuery(q.keys());
   const [editing, setEditing] = useState<string | null>(null);
@@ -174,7 +177,7 @@ function AiKeys() {
                   <p className="text-sm text-muted-foreground">{saved ? <span className="tabular">Saved key ending in {saved.last4}</span> : p.hint}</p>
                 </div>
                 {editing !== p.id ? <Button size="sm" variant="outline" onClick={() => { setEditing(p.id); setValue(""); }}>{saved ? "Replace" : "Add key"}</Button> : null}
-                {saved && editing !== p.id ? <Button size="sm" variant="ghost" onClick={() => confirm(`Remove the ${p.label} key?`) && remove.mutate(p.id)}>Remove</Button> : null}
+                {saved && editing !== p.id ? <Button size="sm" variant="ghost" onClick={() => ask("AI agents that use it will stop working until you add a key again.", { title: `Remove the ${p.label} key?`, confirmLabel: "Remove key" }).then((ok) => ok && remove.mutate(p.id))}>Remove</Button> : null}
               </div>
               {editing === p.id ? (
                 <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate(p.id); }}>
