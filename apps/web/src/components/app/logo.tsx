@@ -1,12 +1,12 @@
 import { cn } from "@/lib/utils";
 
-/** The Jinz mark: a J whose hook sends out a dot — a message on its way. */
+/** The Jinz mark: a J whose hook ends in a light dot — a message on its way. */
 export function LogoMark({ className, tile = true }: { className?: string; tile?: boolean }) {
   return (
     <svg viewBox="0 0 64 64" className={cn("size-8 shrink-0", className)} aria-hidden>
       {tile ? <rect width="64" height="64" rx="16" className="fill-[#0f1a14]" /> : null}
-      <path d="M40 13V35a10.5 10.5 0 0 1-21 0" fill="none" strokeWidth="7.5" strokeLinecap="round" className={tile ? "stroke-[#4cd27f]" : "stroke-current"} />
-      <circle cx="18.5" cy="20" r="4.2" className={tile ? "fill-[#4cd27f]" : "fill-current"} />
+      <path d="M42 12V34a11 11 0 0 1-22 0v-4" fill="none" strokeWidth="7" strokeLinecap="round" className={tile ? "stroke-[#4cd27f]" : "stroke-current"} />
+      <circle cx="20" cy="20" r="3.6" className={tile ? "fill-[#e8f7ee]" : "fill-current"} />
     </svg>
   );
 }
