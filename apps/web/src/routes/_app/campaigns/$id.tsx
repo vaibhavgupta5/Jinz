@@ -2,7 +2,7 @@ import { useConfirm } from "@/components/app/confirm";
 import { useState } from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy } from "lucide-react";
+import { ArrowLeft, Copy, Pause, Play, Square } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { StatusBadge, type Tone } from "@/components/app/status-badge";
@@ -74,137 +74,191 @@ function CampaignPage() {
   const nextAt = c.next_send_at && new Date(c.next_send_at).getTime() > Date.now() ? c.next_send_at : null;
   const small = d.variant_stats.some((v) => v.sent < 500);
 
-  return (
-    <div className="space-y-8">
-      <div>
-        <Link to="/campaigns" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" aria-hidden /> All campaigns</Link>
-        <PageHeader
-          title={c.name}
-          description={`From ${c.numbers.map((x) => x.name ?? "WhatsApp").join(", ") || "WhatsApp"} · created ${formatIST(c.created_at)}`}
-          actions={
-            <>
-              <StatusBadge {...status} />
-              {c.status === "draft" ? <Button variant="outline" asChild><Link to="/campaigns/new" search={{ edit: id }}>Edit</Link></Button> : null}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild><Button variant="outline"><Copy /> Duplicate</Button></DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  {[["same", "Same people"], ["failed", "Only people it failed for"], ["not_sent", "Only people not sent to"], ["no_reply", "Only people who did not reply"]].map(([m, t]) => <DropdownMenuItem key={m} onClick={() => clone.mutate(m)}>{t}</DropdownMenuItem>)}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {c.status === "draft" ? <Button variant="brand" onClick={() => act.mutate("launch")}>Start sending</Button> : null}
-              {c.status === "running" ? <Button variant="outline" onClick={() => act.mutate("pause")}>Pause</Button> : null}
-              {c.status === "paused" && !c.awaiting_winner ? <Button variant="brand" onClick={() => act.mutate("resume")}>Resume</Button> : null}
-              {["running", "paused", "scheduled"].includes(c.status) ? <Button variant="ghost" onClick={() => ask("Messages not yet sent will not be sent. Unused credits come back to you.", { title: "Stop this campaign for good?", confirmLabel: "Stop campaign" }).then((ok) => ok && act.mutate("stop"))}>Stop</Button> : null}
-            </>
-          }
-        />
-        <div className="space-y-2">
-          {c.parent_id ? <p className="text-sm text-muted-foreground">Follow-up to <Link to="/campaigns/$id" params={{ id: c.parent_id }} className="underline underline-offset-4">an earlier campaign</Link>.</p> : null}
-          {status.hint ? <p role="status" className="rounded-md bg-warning/20 px-3 py-2 text-sm">{status.hint}</p> : null}
-          {c.status === "scheduled" && c.schedule.start_at ? <p role="status" className="rounded-md bg-info/15 px-3 py-2 text-sm">Scheduled for <strong className="tabular font-medium">{formatIST(c.schedule.start_at)}</strong>. Credits are kept aside until then.</p> : null}
-          {c.status === "running" && nextAt ? <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">Next message at <strong className="tabular font-medium">{formatIST(nextAt)}</strong>.</p> : null}
-          {waitingRetry > 0 ? <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">{waitingRetry} {waitingRetry === 1 ? "message is" : "messages are"} waiting to be tried again.</p> : null}
-        </div>
-      </div>
+  const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
+  const done = n("sent") + n("failed") + n("skipped");
+  const bar: [string, number, string][] = [
+    ["Sent", n("sent"), "bg-success"],
+    ["May have been sent", n("uncertain"), "bg-warning"],
+    ["Failed", n("failed"), "bg-destructive"],
+    ["Waiting", n("pending") + n("sending") + n("held"), "bg-muted-foreground/25"],
+  ];
+  const tabs: [string, string, number][] = [
+    ["all", "All", total], ["sent", "Sent", n("sent")], ["failed", "Failed", n("failed")], ["pending", "Waiting", n("pending") + n("sending")], ["uncertain", "Unsure", n("uncertain")], ["skipped", "Skipped", n("skipped")],
+  ];
+  const needsAttention = d.recipients.some((r) => ["failed", "uncertain"].includes(r.status));
+  const settings: [string, string][] = [
+    ["Sending to", c.specific_audience !== null ? `${c.specific_audience} chosen people` : c.tag ? `People tagged ${c.tag}` : "Everyone"],
+    ["Numbers", c.numbers.map((x) => `${x.name ?? "WhatsApp"}${x.status !== "connected" ? " (not connected)" : ""}`).join(", ") || "—"],
+    ["Speed", `${presetInfo[pacing.preset]?.title ?? "Custom"}${c.risk !== "safe" ? " (faster than Safe)" : ""}`],
+    ["If a message fails", c.retry.mode === "auto" ? `Retried up to ${c.retry.max_attempts} times` : "You retry them"],
+    ["Sends", c.schedule.window && (c.schedule.window.from !== "00:00" || c.schedule.window.to !== "24:00") ? `${c.schedule.window.from} to ${c.schedule.window.to}` : "Any time"],
+    ["Created", formatIST(c.created_at)],
+  ];
 
-      <dl className="grid grid-cols-2 divide-x divide-y overflow-hidden rounded-lg border bg-card md:grid-cols-6 md:divide-y-0">
-        {([["Sent", n("sent")], ["Failed", n("failed")], ["Waiting", n("pending") + n("sending")], ["May have been sent", n("uncertain")], ["Skipped", n("skipped")]] as [string, number][]).map(([k, v]) => (
-          <div key={k} className="px-5 py-4"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="tabular mt-1 text-xl font-semibold">{formatNumber(v)}</dd></div>
-        ))}
-        <div className="px-5 py-4"><dt className="text-sm text-muted-foreground">{c.status === "draft" ? "Estimated cost" : "Cost"}</dt><dd className="tabular mt-1 text-xl font-semibold">{formatPaise(c.status === "draft" ? c.estimate_paise : c.spent_paise)}</dd></div>
-      </dl>
+  return (
+    <div className="space-y-6">
+      <header className="space-y-4">
+        <Link to="/campaigns" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" aria-hidden /> All campaigns</Link>
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="truncate text-[1.375rem] font-semibold leading-tight tracking-tight">{c.name}</h1>
+              <StatusBadge {...status} />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              From {c.numbers.map((x) => x.name ?? "WhatsApp").join(", ") || "WhatsApp"}
+              {c.parent_id ? <> · Follow-up to <Link to="/campaigns/$id" params={{ id: c.parent_id }} className="underline underline-offset-4 hover:text-foreground">an earlier campaign</Link></> : null}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {c.status === "draft" ? <Button variant="outline" asChild><Link to="/campaigns/new" search={{ edit: id }}>Edit</Link></Button> : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="outline"><Copy /> Duplicate</Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                {[["same", "Same people"], ["failed", "Only people it failed for"], ["not_sent", "Only people not sent to"], ["no_reply", "Only people who did not reply"]].map(([m, t]) => <DropdownMenuItem key={m} onClick={() => clone.mutate(m)}>{t}</DropdownMenuItem>)}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {["running", "paused", "scheduled"].includes(c.status) ? <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => ask("Messages not yet sent will not be sent. Unused credits come back to you.", { title: "Stop this campaign for good?", confirmLabel: "Stop campaign" }).then((ok) => ok && act.mutate("stop"))}><Square /> Stop</Button> : null}
+            {c.status === "running" ? <Button variant="outline" onClick={() => act.mutate("pause")}><Pause /> Pause</Button> : null}
+            {c.status === "paused" && !c.awaiting_winner ? <Button variant="brand" onClick={() => act.mutate("resume")}><Play /> Resume</Button> : null}
+            {c.status === "draft" ? <Button variant="brand" onClick={() => act.mutate("launch")}>Start sending</Button> : null}
+          </div>
+        </div>
+        {status.hint || (c.status === "scheduled" && c.schedule.start_at) || (c.status === "running" && nextAt) || waitingRetry > 0 ? (
+          <div className="space-y-2">
+            {status.hint ? <p role="status" className="rounded-md bg-warning/20 px-3 py-2 text-sm">{status.hint}</p> : null}
+            {c.status === "scheduled" && c.schedule.start_at ? <p role="status" className="rounded-md bg-info/15 px-3 py-2 text-sm">Scheduled for <strong className="tabular font-medium">{formatIST(c.schedule.start_at)}</strong>. Credits are kept aside until then.</p> : null}
+            {c.status === "running" && nextAt ? <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">Next message at <strong className="tabular font-medium">{formatIST(nextAt)}</strong>.</p> : null}
+            {waitingRetry > 0 ? <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">{waitingRetry} {waitingRetry === 1 ? "message is" : "messages are"} waiting to be tried again.</p> : null}
+          </div>
+        ) : null}
+      </header>
+
+      <section aria-label="Progress" className="overflow-hidden rounded-xl border bg-card">
+        <div className="space-y-3 p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-sm font-medium">{total === 0 ? "No one in the list yet" : `${formatNumber(done)} of ${formatNumber(total)} finished`}</p>
+            <p className="tabular text-sm text-muted-foreground">{total > 0 ? `${Math.round((n("sent") / total) * 100)}% delivered` : ""}</p>
+          </div>
+          <div className="flex h-2 gap-px overflow-hidden rounded-full bg-muted" role="img" aria-label={bar.map(([k, v]) => `${k} ${v}`).join(", ")}>
+            {total > 0 ? bar.filter(([, v]) => v > 0).map(([k, v, cls]) => <div key={k} className={cls} style={{ width: `${(v / total) * 100}%` }} />) : null}
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 divide-x divide-y border-t md:grid-cols-5 md:divide-y-0">
+          {([["Sent", n("sent"), "bg-success"], ["Failed", n("failed"), "bg-destructive"], ["Waiting", n("pending") + n("sending") + n("held"), "bg-muted-foreground/40"], ["Unsure", n("uncertain"), "bg-warning"]] as [string, number, string][]).map(([k, v, dotCls]) => (
+            <div key={k} className="px-5 py-4">
+              <dt className="flex items-center gap-2 text-sm text-muted-foreground"><span className={cn("size-2 rounded-full", dotCls)} aria-hidden />{k}</dt>
+              <dd className="tabular mt-1.5 text-2xl font-semibold leading-none">{formatNumber(v)}</dd>
+            </div>
+          ))}
+          <div className="col-span-2 px-5 py-4 md:col-span-1">
+            <dt className="text-sm text-muted-foreground">{c.status === "draft" ? "Estimated cost" : "Cost"}</dt>
+            <dd className="tabular mt-1.5 text-2xl font-semibold leading-none">{formatPaise(c.status === "draft" ? c.estimate_paise : c.spent_paise)}</dd>
+          </div>
+        </dl>
+      </section>
 
       {c.awaiting_winner ? (
-        <section aria-labelledby="win" className="space-y-3 rounded-lg border border-brand bg-accent/50 p-5">
-          <h2 id="win" className="text-base font-semibold">The test is done. Pick the version for everyone else.</h2>
-          <p className="text-sm text-muted-foreground">{n("held")} people have not been messaged yet. They will get the version you choose.{small ? " Each version reached fewer than 500 people, so the difference may be luck. Treat it as a hint." : ""}</p>
+        <section aria-labelledby="win" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-brand bg-accent/50 p-5">
+          <div className="max-w-xl space-y-1">
+            <h2 id="win" className="text-base font-semibold">The test is done. Pick the version for everyone else.</h2>
+            <p className="text-sm text-muted-foreground">{n("held")} people have not been messaged yet. They will get the version you choose.{small ? " Each version reached fewer than 500 people, so the difference may be luck. Treat it as a hint." : ""}</p>
+          </div>
           <div className="flex flex-wrap gap-2">{variants.map((v) => <Button key={v.key} variant="brand" disabled={winner.isPending} onClick={() => ask(`The other ${n("held")} people will each get version ${v.key}.`, { title: `Send version ${v.key} to everyone else?`, confirmLabel: `Send version ${v.key}`, danger: false }).then((ok) => ok && winner.mutate(v.key))}>Send version {v.key}</Button>)}</div>
         </section>
       ) : null}
 
-      {d.recipients.some((r) => ["failed", "uncertain"].includes(r.status)) ? (
-        <section aria-labelledby="fail" className="grid gap-6 rounded-lg border p-5 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-10">
-          <div><h2 id="fail" className="text-base font-semibold">Needs attention</h2><p className="mt-2 text-sm text-muted-foreground">{c.retry.mode === "auto" ? "These ran out of automatic tries." : "You chose to retry failures yourself."}</p></div>
-          <div className="space-y-4">
-            {([["transient", "Network or timeout problems"], ["unknown", "Errors we could not explain"], ["uncertain", "May have been sent (the service stopped while sending)"]] as const).map(([k, t]) => (
-              <label key={k} className="flex items-start gap-3 text-sm">
-                <Checkbox checked={kinds.includes(k)} disabled={retryable(k) === 0} onCheckedChange={(v) => setKinds(v === true ? [...kinds, k] : kinds.filter((x) => x !== k))} className="mt-0.5" />
-                <span><span className="font-medium">{t}</span> <span className="tabular text-muted-foreground">({retryable(k)})</span>{k === "uncertain" ? <span className="block text-muted-foreground">Retrying these can send the same message twice. Only do it if you are sure.</span> : null}</span>
-              </label>
-            ))}
-            {cannot > 0 ? <p className="text-sm text-muted-foreground"><span className="tabular">{cannot}</span> cannot be delivered (for example, not on WhatsApp). Retrying would not help.</p> : null}
-            <Button variant="outline" disabled={retry.isPending || kinds.every((k) => retryable(k) === 0)} onClick={() => retry.mutate()}>Retry the ones I ticked</Button>
+      {needsAttention ? (
+        <section aria-labelledby="fail" className="rounded-xl border bg-card">
+          <div className="border-b px-5 py-3.5">
+            <h2 id="fail" className="text-base font-semibold">Needs attention</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{c.retry.mode === "auto" ? "These ran out of automatic tries." : "You chose to retry failures yourself."}</p>
           </div>
-        </section>
-      ) : null}
-
-      {variants.length > 1 && d.variant_stats.length > 0 ? (
-        <section aria-labelledby="ab" className="space-y-3">
-          <h2 id="ab" className="text-base font-semibold">Which message worked</h2>
-          <Table>
-            <TableHeader><TableRow><TableHead>Version</TableHead><TableHead>Message</TableHead><TableHead className="text-right">Sent</TableHead><TableHead className="text-right">Replies</TableHead><TableHead className="text-right">Reply rate</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {variants.map((v) => { const s = d.variant_stats.find((x) => x.key === v.key); const rate = s && s.sent ? `${((s.replied / s.sent) * 100).toFixed(1)}%` : "—"; return (
-                <TableRow key={v.key}><TableCell className="font-medium">{v.key}</TableCell><TableCell className="max-w-md truncate text-muted-foreground">{v.body}</TableCell><TableCell className="tabular text-right">{s?.sent ?? 0}</TableCell><TableCell className="tabular text-right">{s?.replied ?? 0}</TableCell><TableCell className="tabular text-right font-medium">{rate}</TableCell></TableRow>
-              ); })}
-            </TableBody>
-          </Table>
-          <p className="text-sm text-muted-foreground">A reply is any message from the person after they received yours.</p>
-        </section>
-      ) : null}
-
-      <section aria-labelledby="msg-title" className="grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-10">
-        <div><h2 id="msg-title" className="text-base font-semibold">Message and settings</h2><p className="mt-2 text-sm text-muted-foreground">{c.status === "draft" ? "You can still change these." : "A started campaign cannot be changed."}</p></div>
-        <div className="space-y-4">
-          {(variants.length > 1 ? variants : [{ key: "", body: c.body }]).map((v) => (
-            <div key={v.key}>{v.key ? <p className="mb-1 text-xs font-medium text-muted-foreground">Version {v.key}</p> : null}<p className="whitespace-pre-wrap break-words rounded-lg border bg-card p-4 text-sm">{v.body}</p></div>
-          ))}
-          <dl className="divide-y rounded-lg border text-sm">
-            {[
-              ["Sending to", c.specific_audience !== null ? `${c.specific_audience} chosen people` : c.tag ? `People tagged ${c.tag}` : "Everyone"],
-              ["Numbers", c.numbers.map((x) => `${x.name ?? "WhatsApp"}${x.status !== "connected" ? " (not connected)" : ""}`).join(", ")],
-              ["Speed", `${presetInfo[pacing.preset]?.title ?? "Custom"}${c.risk !== "safe" ? " (faster than Safe)" : ""}`],
-              ["If a message fails", c.retry.mode === "auto" ? `Retried up to ${c.retry.max_attempts} times` : "You retry them"],
-              ["Sends", c.schedule.window && (c.schedule.window.from !== "00:00" || c.schedule.window.to !== "24:00") ? `${c.schedule.window.from} to ${c.schedule.window.to}` : "Any time"],
-            ].map(([k, v]) => <div key={k} className="flex justify-between gap-6 px-4 py-2.5"><dt className="text-muted-foreground">{k}</dt><dd className="text-right">{v}</dd></div>)}
-          </dl>
-        </div>
-      </section>
-
-      <section aria-labelledby="rec-title">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 id="rec-title" className="text-base font-semibold">Who it went to</h2>
-          <div role="tablist" aria-label="Filter people" className="flex gap-1 rounded-md bg-muted p-0.5 text-sm">
-            {["all", "sent", "failed", "pending", "uncertain", "skipped"].map((f) => (
-              <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn("rounded px-3 py-1 transition-colors", filter === f ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-                {f === "all" ? "All" : f === "pending" ? "Waiting" : recipientTone[f]?.label ?? f}
-              </button>
-            ))}
-          </div>
-        </div>
-        {rows.length === 0 ? (
-          <p className="rounded-lg border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">{d.recipients.length === 0 ? "No one yet. The list is made when you start the campaign." : "No one in this view."}</p>
-        ) : (
-          <Table>
-            <TableHeader><TableRow><TableHead>Person</TableHead><TableHead>Phone</TableHead><TableHead>Result</TableHead>{variants.length > 1 ? <TableHead>Version</TableHead> : null}<TableHead>Via</TableHead><TableHead className="text-right">Tries</TableHead><TableHead>Note</TableHead><TableHead className="text-right">Updated</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.contact_id}>
-                  <TableCell className="font-medium">{r.name ?? <span className="text-muted-foreground">No name</span>}</TableCell>
-                  <TableCell className="tabular text-muted-foreground">{r.phone}</TableCell>
-                  <TableCell><StatusBadge {...(recipientTone[r.status] ?? { tone: "neutral" as Tone, label: r.status })} /></TableCell>
-                  {variants.length > 1 ? <TableCell>{r.variant ?? "—"}</TableCell> : null}
-                  <TableCell className="text-muted-foreground">{r.via ?? "—"}</TableCell>
-                  <TableCell className="tabular text-right">{r.attempts || "—"}</TableCell>
-                  <TableCell className="text-muted-foreground">{r.error ? `${r.error}${r.error_kind ? ` · ${kindLabel[r.error_kind] ?? r.error_kind}` : ""}` : r.next_attempt_at ? `Trying again ${formatIST(r.next_attempt_at)}` : "—"}</TableCell>
-                  <TableCell className="tabular text-right text-muted-foreground">{formatIST(r.at)}</TableCell>
-                </TableRow>
+          <div className="grid gap-x-8 gap-y-4 p-5 md:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="space-y-3">
+              {([["transient", "Network or timeout problems"], ["unknown", "Errors we could not explain"], ["uncertain", "May have been sent (the service stopped while sending)"]] as const).map(([k, t]) => (
+                <label key={k} className="flex items-start gap-3 text-sm">
+                  <Checkbox checked={kinds.includes(k)} disabled={retryable(k) === 0} onCheckedChange={(v) => setKinds(v === true ? [...kinds, k] : kinds.filter((x) => x !== k))} className="mt-0.5" />
+                  <span><span className="font-medium">{t}</span> <span className="tabular text-muted-foreground">({retryable(k)})</span>{k === "uncertain" ? <span className="block text-muted-foreground">Retrying these can send the same message twice. Only do it if you are sure.</span> : null}</span>
+                </label>
               ))}
-            </TableBody>
-          </Table>
-        )}
-        {d.recipients.length >= 300 ? <p className="mt-2 text-xs text-muted-foreground">Showing the first 300 people.</p> : null}
-      </section>
+              {cannot > 0 ? <p className="text-sm text-muted-foreground"><span className="tabular">{cannot}</span> cannot be delivered (for example, not on WhatsApp). Retrying would not help.</p> : null}
+            </div>
+            <div className="md:self-end"><Button variant="outline" disabled={retry.isPending || kinds.every((k) => retryable(k) === 0)} onClick={() => retry.mutate()}>Retry the ones I ticked</Button></div>
+          </div>
+        </section>
+      ) : null}
+
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="min-w-0 space-y-6">
+          {variants.length > 1 && d.variant_stats.length > 0 ? (
+            <section aria-labelledby="ab" className="overflow-hidden rounded-xl border bg-card">
+              <div className="border-b px-5 py-3.5"><h2 id="ab" className="text-base font-semibold">Which message worked</h2><p className="mt-0.5 text-sm text-muted-foreground">A reply is any message from the person after they received yours.</p></div>
+              <Table containerClassName="rounded-none border-0 border-t-0">
+                <TableHeader><TableRow><TableHead className="pl-5">Version</TableHead><TableHead>Message</TableHead><TableHead className="text-right">Sent</TableHead><TableHead className="text-right">Replies</TableHead><TableHead className="pr-5 text-right">Reply rate</TableHead></TableRow></TableHeader>
+                <TableBody>
+                  {variants.map((v) => { const st = d.variant_stats.find((x) => x.key === v.key); const rate = st && st.sent ? `${((st.replied / st.sent) * 100).toFixed(1)}%` : "—"; return (
+                    <TableRow key={v.key}><TableCell className="pl-5 font-medium">{v.key}</TableCell><TableCell className="max-w-xs truncate text-muted-foreground">{v.body}</TableCell><TableCell className="tabular text-right">{st?.sent ?? 0}</TableCell><TableCell className="tabular text-right">{st?.replied ?? 0}</TableCell><TableCell className="tabular pr-5 text-right font-medium">{rate}</TableCell></TableRow>
+                  ); })}
+                </TableBody>
+              </Table>
+            </section>
+          ) : null}
+
+          <section aria-labelledby="rec-title" className="overflow-hidden rounded-xl border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
+              <h2 id="rec-title" className="text-base font-semibold">Who it went to</h2>
+              <div role="tablist" aria-label="Filter people" className="flex flex-wrap gap-1 rounded-md bg-muted p-0.5 text-sm">
+                {tabs.map(([f, label, count]) => (
+                  <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn("flex items-center gap-1.5 rounded px-2.5 py-1 transition-colors", filter === f ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                    {label}<span className="tabular text-xs text-muted-foreground">{formatNumber(count)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {rows.length === 0 ? (
+              <p className="px-6 py-12 text-center text-sm text-muted-foreground">{d.recipients.length === 0 ? "No one yet. The list is made when you start the campaign." : "No one in this view."}</p>
+            ) : (
+              <Table containerClassName="rounded-none border-0 border-t-0">
+                <TableHeader><TableRow><TableHead className="pl-5">Person</TableHead><TableHead>Result</TableHead>{variants.length > 1 ? <TableHead>Version</TableHead> : null}<TableHead>Via</TableHead><TableHead>Note</TableHead><TableHead className="pr-5 text-right">Updated</TableHead></TableRow></TableHeader>
+                <TableBody>
+                  {rows.map((r) => (
+                    <TableRow key={r.contact_id}>
+                      <TableCell className="pl-5">
+                        <p className="font-medium leading-tight">{r.name ?? <span className="text-muted-foreground">No name</span>}</p>
+                        <p className="tabular mt-0.5 text-xs text-muted-foreground">{r.phone}</p>
+                      </TableCell>
+                      <TableCell><StatusBadge {...(recipientTone[r.status] ?? { tone: "neutral" as Tone, label: r.status })} /></TableCell>
+                      {variants.length > 1 ? <TableCell>{r.variant ?? "—"}</TableCell> : null}
+                      <TableCell className="text-muted-foreground">{r.via ?? "—"}</TableCell>
+                      <TableCell className="max-w-56 text-muted-foreground"><span className="line-clamp-2 text-sm">{r.error ? `${r.error}${r.error_kind ? ` · ${kindLabel[r.error_kind] ?? r.error_kind}` : ""}` : r.next_attempt_at ? `Trying again ${formatIST(r.next_attempt_at)}` : r.attempts > 1 ? `${r.attempts} tries` : "—"}</span></TableCell>
+                      <TableCell className="tabular whitespace-nowrap pr-5 text-right text-muted-foreground">{formatIST(r.at)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            {d.recipients.length >= 300 ? <p className="border-t px-5 py-3 text-xs text-muted-foreground">Showing the first 300 people.</p> : null}
+          </section>
+        </div>
+
+        <aside aria-label="Message and settings" className="min-w-0 space-y-6 xl:sticky xl:top-20">
+          <section aria-labelledby="msg-title" className="overflow-hidden rounded-xl border bg-card">
+            <div className="border-b px-5 py-3.5"><h2 id="msg-title" className="text-base font-semibold">Message</h2>{c.status === "draft" ? <p className="mt-0.5 text-sm text-muted-foreground">You can still change this.</p> : null}</div>
+            <div className="space-y-4 p-5">
+              {(variants.length > 1 ? variants : [{ key: "", body: c.body }]).map((v) => (
+                <div key={v.key}>{v.key ? <p className="mb-1.5 text-xs font-medium text-muted-foreground">Version {v.key}</p> : null}<p className="whitespace-pre-wrap break-words rounded-lg bg-muted/60 p-3.5 text-sm leading-relaxed">{v.body}</p></div>
+              ))}
+            </div>
+          </section>
+          <section aria-labelledby="set-title" className="overflow-hidden rounded-xl border bg-card">
+            <div className="border-b px-5 py-3.5"><h2 id="set-title" className="text-base font-semibold">Settings</h2>{c.status !== "draft" ? <p className="mt-0.5 text-sm text-muted-foreground">A started campaign cannot be changed.</p> : null}</div>
+            <dl className="divide-y text-sm">
+              {settings.map(([k, v]) => <div key={k} className="flex justify-between gap-6 px-5 py-3"><dt className="shrink-0 text-muted-foreground">{k}</dt><dd className="min-w-0 break-words text-right">{v}</dd></div>)}
+            </dl>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }
