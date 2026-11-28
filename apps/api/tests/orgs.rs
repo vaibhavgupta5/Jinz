@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
-const MIGRATIONS: [&str; 12] = [
+const MIGRATIONS: [&str; 13] = [
     include_str!("../../../supabase/tests/prelude.sql"),
     include_str!("../../../supabase/migrations/20260101000001_tenancy.sql"),
     include_str!("../../../supabase/migrations/20260101000002_whatsapp_contacts.sql"),
@@ -27,11 +27,13 @@ const MIGRATIONS: [&str; 12] = [
     include_str!("../../../supabase/migrations/20260101000009_campaign_engine_v2.sql"),
     include_str!("../../../supabase/migrations/20260101000010_flows.sql"),
     include_str!("../../../supabase/migrations/20260101000011_inbox_scope.sql"),
+    include_str!("../../../supabase/migrations/20260101000012_voice_edesy.sql"),
 ];
 
 struct Harness {
     router: Router,
     pool: sqlx::PgPool,
+    state: AppState,
 }
 
 impl Harness {
@@ -70,8 +72,9 @@ impl Harness {
             razorpay: Some(Arc::new(("rzp_test_key".into(), "rzp_secret".into()))),
         };
         Some(Harness {
-            router: app(state),
+            router: app(state.clone()),
             pool,
+            state,
         })
     }
 
@@ -2418,4 +2421,154 @@ async fn flows_split_conditions_and_scheduled_start() {
     let (other, _, _) = org_with_owner(&h, "z@x.com").await;
     assert_eq!(h.call("GET", &uri, Some(&other), None).await.0, 403);
     let _ = org_id;
+}
+
+/// A stand-in for Edesy: remembers every call we place and says each one was answered for 70 seconds.
+async fn fake_edesy() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    use axum::{
+        extract::State,
+        routing::{get, post},
+        Json,
+    };
+    type Seen = Arc<std::sync::Mutex<Vec<Value>>>;
+    let seen: Seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route(
+            "/v1/calls",
+            post(|State(s): State<Seen>, Json(b): Json<Value>| async move {
+                let mut v = s.lock().unwrap();
+                v.push(b);
+                (
+                    axum::http::StatusCode::CREATED,
+                    Json(json!({ "data": { "call_sid": format!("CA_{}", v.len()) } })),
+                )
+            }),
+        )
+        .route(
+            "/v1/calls/{sid}",
+            get(|| async {
+                Json(json!({ "data": { "status": "completed", "duration": 70, "call_outcome": "answered" } }))
+            }),
+        )
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, seen)
+}
+
+#[tokio::test]
+async fn phone_campaign_speaks_per_person_places_calls_and_charges_by_the_minute() {
+    use chrono::TimeZone;
+    let h = harness!();
+    let (url, seen) = fake_edesy().await;
+    std::env::set_var("EDESY_BASE_URL", &url);
+    std::env::set_var("EDESY_API_KEY", "sk_test_platform_key");
+    let (tok, org, _) = org_with_owner(&h, "voice@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    h.state
+        .db
+        .topup(org_id, 100_000, "pay_voice")
+        .await
+        .unwrap();
+    for (name, phone, dnd) in [
+        (Some("Asha"), "+919811111111", "not_dnd"),
+        (None, "+919822222222", "unknown"),
+        (Some("Blocked"), "+919833333333", "dnd"),
+    ] {
+        sqlx::query("insert into contacts (org_id, name, phone_e164, tags, dnd_status) values ($1,$2,$3,'{leads}',$4)")
+            .bind(org_id).bind(name).bind(phone).bind(dnd)
+            .execute(&h.pool).await.unwrap();
+    }
+    let (st, num) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/voice/numbers"),
+            Some(&tok),
+            Some(json!({ "e164": "80 1234 5678" })),
+        )
+        .await;
+    assert_eq!(st, 201, "{num}");
+    assert_eq!(num["e164"], "+918012345678");
+    let body = |attested: bool| {
+        json!({
+            "name": "Diwali offer", "source": "text", "text": "Hello {name}, Jinz here. Big sale this week. Thank you.",
+            "language": "en-IN", "from_number_id": num["id"], "tag": "leads", "name_fallback": "friend", "attested": attested,
+        })
+    };
+
+    // They must confirm consent first.
+    let (st, _) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/voice/campaigns"),
+            Some(&tok),
+            Some(body(false)),
+        )
+        .await;
+    assert_eq!(st, 400);
+    let (st, made) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/voice/campaigns"),
+            Some(&tok),
+            Some(body(true)),
+        )
+        .await;
+    assert_eq!(st, 201, "{made}");
+    assert_eq!(made["people"], 2, "the Do Not Disturb contact is left out");
+    assert_eq!(made["estimate_paise"], 200);
+    let id = made["id"].as_str().unwrap().to_string();
+
+    // Outside calling hours (3 am IST) nothing is dialled.
+    let night = chrono::Utc
+        .with_ymd_and_hms(2026, 3, 10, 21, 30, 0)
+        .unwrap();
+    jinz_api::voice::tick(&h.state, night).await.unwrap();
+    assert!(seen.lock().unwrap().is_empty());
+
+    // At noon IST calls go out, one every few seconds, and finish with the right cost.
+    let noon = chrono::Utc.with_ymd_and_hms(2026, 3, 10, 6, 30, 0).unwrap();
+    for i in 0..12 {
+        jinz_api::voice::tick(&h.state, noon + chrono::Duration::seconds(i * 5))
+            .await
+            .unwrap();
+    }
+    let said: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|c| c["text"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(said.len(), 2);
+    assert!(
+        said.contains(&"Hello Asha, Jinz here. Big sale this week. Thank you.".to_string()),
+        "{said:?}"
+    );
+    assert!(
+        said.contains(&"Hello friend, Jinz here. Big sale this week. Thank you.".to_string()),
+        "{said:?}"
+    );
+    assert!(seen
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|c| c["from"] == "+918012345678" && c["language"] == "en-IN"));
+
+    let (_, d) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/voice/campaigns/{id}"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(d["campaign"]["status"], "completed", "{d}");
+    assert_eq!(d["counts"]["completed"], 2);
+    // 70 seconds is two started minutes, at 100 paise a minute, for two people.
+    assert_eq!(d["campaign"]["spent_paise"], 400);
+    let (_, bal) = h
+        .call("GET", &format!("/orgs/{org}/credits"), Some(&tok), None)
+        .await;
+    assert_eq!(bal["balance_paise"], 100_000 - 400, "{bal}");
 }

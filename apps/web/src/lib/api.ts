@@ -138,3 +138,33 @@ export type CampaignDetail = {
 };
 
 export const sourceLabel = (s: string | null): string => (s === "csv" ? "Uploaded file" : s === "whatsapp" ? "Messaged you first" : s === "paste" ? "Pasted list" : "Added by hand");
+
+export type VoiceSetup = {
+  own_key: boolean;
+  can_call: boolean;
+  rate_paise: number;
+  ai_providers: string[];
+  numbers: { id: string; e164: string; label: string | null }[];
+  clips: { id: string; name: string; type: string | null; bytes: number | null; created_at: string }[];
+};
+export type VoiceCampaignRow = { id: string; name: string; status: string; source: string; note: string | null; spent_paise: number; estimate_paise: number; created_at: string; total: number; answered: number; missed: number; failed: number; waiting: number };
+export type VoiceCampaignDetail = {
+  campaign: { id: string; name: string; status: string; source: string; text: string | null; language: string; clip_name: string | null; tag: string | null; billing: string; window: { from: string; to: string } | null; note: string | null; spent_paise: number; estimate_paise: number; created_at: string };
+  counts: Record<string, number>;
+  calls: { id: string; name: string | null; to: string | null; status: string; duration_sec: number | null; cost_paise: number; error: string | null; outcome: string | null; at: string }[];
+};
+
+/** Upload a recording. The file itself is the request body. */
+export async function uploadClip(file: File): Promise<{ id: string; name: string }> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(`${BASE}${orgPath(`/voice/clips?name=${encodeURIComponent(file.name.replace(/\.[^.]+$/, ""))}`)}`, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: file,
+  }).catch(() => null);
+  if (!res) throw new ApiError("We could not reach the server. Check your internet and try again.", 0);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(json.error ?? "Could not upload that file.", res.status);
+  return json;
+}

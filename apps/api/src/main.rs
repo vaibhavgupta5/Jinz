@@ -70,6 +70,16 @@ async fn main() {
         .await
         .expect("bind port");
     tracing::info!(%addr, "api listening");
+    // Phone call campaigns: place calls and read how they went.
+    let voice_state = state.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = jinz_api::voice::tick(&voice_state, chrono::Utc::now()).await {
+                tracing::warn!(error = ?e, "voice tick");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        }
+    });
     axum::serve(listener, app(state).layer(cors))
         .await
         .expect("server");

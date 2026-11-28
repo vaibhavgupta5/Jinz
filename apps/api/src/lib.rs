@@ -3,6 +3,7 @@ mod agents;
 pub mod automation;
 mod campaigns;
 mod contacts;
+pub mod edesy;
 pub mod engine;
 mod error;
 pub mod flow;
@@ -11,6 +12,7 @@ mod library;
 mod orgs;
 mod settings;
 mod state;
+pub mod voice;
 
 pub use error::ApiError;
 pub use settings::read_key;
@@ -177,6 +179,39 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/orgs/{org_id}/payments/verify",
             post(settings::verify_payment),
+        )
+        .route("/orgs/{org_id}/voice/setup", get(voice::setup))
+        .route("/orgs/{org_id}/voice/numbers", post(voice::add_number))
+        .route(
+            "/orgs/{org_id}/voice/numbers/{id}",
+            delete(voice::delete_number),
+        )
+        .route(
+            "/orgs/{org_id}/voice/clips",
+            post(voice::upload_clip).layer(axum::extract::DefaultBodyLimit::max(9 * 1024 * 1024)),
+        )
+        .route(
+            "/orgs/{org_id}/voice/clips/{id}",
+            delete(voice::delete_clip),
+        )
+        .route("/orgs/{org_id}/voice/clips/{id}/url", get(voice::clip_url))
+        .route("/orgs/{org_id}/voice/script", post(voice::write_script))
+        .route(
+            "/orgs/{org_id}/voice/campaigns",
+            get(voice::list).post(voice::create),
+        )
+        .route("/orgs/{org_id}/voice/campaigns/{id}", get(voice::detail))
+        .route(
+            "/orgs/{org_id}/voice/campaigns/{id}/pause",
+            post(voice::pause),
+        )
+        .route(
+            "/orgs/{org_id}/voice/campaigns/{id}/resume",
+            post(voice::resume),
+        )
+        .route(
+            "/orgs/{org_id}/voice/campaigns/{id}/stop",
+            post(voice::stop),
         )
         .route("/invites/accept", post(orgs::accept_invite))
         .with_state(state)

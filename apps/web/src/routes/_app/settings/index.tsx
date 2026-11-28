@@ -156,6 +156,7 @@ const providers = [
   { id: "openai", label: "OpenAI", hint: "From platform.openai.com" },
   { id: "anthropic", label: "Anthropic Claude", hint: "From console.anthropic.com" },
   { id: "sarvam", label: "Sarvam (voices)", hint: "From dashboard.sarvam.ai" },
+  { id: "edesy", label: "Edesy (phone calls)", hint: "From voice-app.edesy.in, API Keys page. Starts with sk_" },
 ];
 
 function AiKeys() {
@@ -171,7 +172,7 @@ function AiKeys() {
   });
   const remove = useMutation({ mutationFn: (p: string) => api(orgPath(`/provider-keys/${p}`), { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["keys"] }) });
   return (
-    <SettingsSection id="ai-keys" title="AI keys" description="Needed only for AI phone agents. You pay the AI company directly at their price. We store the key encrypted and never show it again.">
+    <SettingsSection id="ai-keys" title="Keys" description="Your own keys for AI-written call messages (Gemini, OpenAI or Claude) and for phone calls (Edesy). You pay those companies directly at their price. We store each key encrypted and never show it again.">
       <ul className="divide-y rounded-lg border bg-card">
         {providers.map((p) => {
           const saved = keys.data?.keys.find((k) => k.provider === p.id);

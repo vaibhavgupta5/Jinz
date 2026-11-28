@@ -225,7 +225,7 @@ pub async fn list(
            count(r.*) filter (where r.status = 'skipped') as skipped
          from campaigns c left join campaign_recipients r on r.campaign_id = c.id
          left join wa_accounts a on a.id = c.wa_account_ids[1]
-         where c.org_id = $1 group by c.id, a.id order by c.id desc limit 100",
+         where c.org_id = $1 and c.goal <> 'voice_broadcast' group by c.id, a.id order by c.id desc limit 100",
     )
     .bind(org)
     .fetch_all(&s.db.pool)

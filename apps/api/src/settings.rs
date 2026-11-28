@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
 
-const PROVIDERS: [&str; 4] = ["gemini", "openai", "anthropic", "sarvam"];
+const PROVIDERS: [&str; 5] = ["gemini", "openai", "anthropic", "sarvam", "edesy"];
 
 async fn org_dek(s: &AppState, org: Uuid) -> Result<Key, ApiError> {
     let existing: Option<Vec<u8>> =
