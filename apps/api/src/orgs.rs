@@ -38,10 +38,33 @@ pub async fn create_org(
             "Give your workspace a name (up to 80 characters).".into(),
         ));
     }
+    // Free credits to try things, once per person: only their first workspace gets them.
+    let owned: i64 = sqlx::query_scalar(
+        "select count(*) from org_members where user_id = $1 and role = 'owner'",
+    )
+    .bind(c.sub)
+    .fetch_one(&s.db.pool)
+    .await
+    .map_err(jinz_db::DbError::from)?;
     let id =
         s.db.create_org(c.sub, name, body.industry.as_deref())
             .await?;
-    Ok((StatusCode::CREATED, Json(json!({ "id": id, "name": name }))))
+    let mut welcome = 0;
+    if owned == 0 && s.welcome_paise > 0 {
+        match s
+            .db
+            .topup(id, s.welcome_paise, &format!("welcome:{id}"))
+            .await
+        {
+            Ok(true) => welcome = s.welcome_paise,
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = ?e, "welcome credits"),
+        }
+    }
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "id": id, "name": name, "welcome_paise": welcome })),
+    ))
 }
 
 pub async fn list_members(

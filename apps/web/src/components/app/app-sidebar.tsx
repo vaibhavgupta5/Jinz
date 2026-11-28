@@ -38,7 +38,7 @@ const groups: { label: string | null; items: Item[] }[] = [
     { to: "/automations", label: "Automations", icon: Zap },
     { to: "/library", label: "Library", icon: Library },
   ] },
-  { label: "Phone", items: [{ to: "/calls", label: "Calls", icon: Phone }, { to: "/agents", label: "AI agents", icon: Bot, soon: true }] },
+  { label: "Phone", items: [{ to: "/calls", label: "Calls", icon: Phone, soon: true }, { to: "/agents", label: "AI agents", icon: Bot, soon: true }] },
   { label: "Results", items: [{ to: "/reports", label: "Reports", icon: BarChart3 }] },
 ];
 

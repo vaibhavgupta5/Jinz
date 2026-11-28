@@ -39,6 +39,11 @@ struct Harness {
 impl Harness {
     /// Fresh database per test. Returns None (and says so) when no Postgres is reachable.
     async fn new() -> Option<Harness> {
+        Self::with_welcome(0).await
+    }
+
+    /// `welcome` is the free credit (paise) a first workspace gets. Most tests turn it off.
+    async fn with_welcome(welcome: i64) -> Option<Harness> {
         let base = std::env::var("TEST_DATABASE_URL")
             .unwrap_or_else(|_| "postgres://postgres:pg@127.0.0.1:54398/postgres".into());
         let admin = match PgPoolOptions::new().max_connections(1).connect(&base).await {
@@ -70,6 +75,7 @@ impl Harness {
             admin_password: Some(Arc::new("admin-pass-123".into())),
             admin_fails: Arc::new(std::sync::Mutex::new((0, std::time::Instant::now()))),
             razorpay: Some(Arc::new(("rzp_test_key".into(), "rzp_secret".into()))),
+            welcome_paise: welcome,
         };
         Some(Harness {
             router: app(state.clone()),
@@ -2581,4 +2587,52 @@ async fn phone_campaign_speaks_per_person_places_calls_and_charges_by_the_minute
         .call("GET", &format!("/orgs/{org}/credits"), Some(&tok), None)
         .await;
     assert_eq!(bal["balance_paise"], 100_000 - 400, "{bal}");
+}
+
+#[tokio::test]
+async fn first_workspace_gets_free_credits_once() {
+    let h = match Harness::with_welcome(1000).await {
+        Some(h) => h,
+        None => return,
+    };
+    let (id, tok) = h.user("new@x.com").await;
+    let _ = id;
+    let (st, a) = h
+        .call(
+            "POST",
+            "/orgs",
+            Some(&tok),
+            Some(json!({ "name": "First" })),
+        )
+        .await;
+    assert_eq!(st, 201);
+    assert_eq!(a["welcome_paise"], 1000);
+    let (_, bal) = h
+        .call(
+            "GET",
+            &format!("/orgs/{}/credits", a["id"].as_str().unwrap()),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(bal["balance_paise"], 1000, "{bal}");
+    // A second workspace for the same person gets nothing.
+    let (_, b) = h
+        .call(
+            "POST",
+            "/orgs",
+            Some(&tok),
+            Some(json!({ "name": "Second" })),
+        )
+        .await;
+    assert_eq!(b["welcome_paise"], 0);
+    let (_, bal2) = h
+        .call(
+            "GET",
+            &format!("/orgs/{}/credits", b["id"].as_str().unwrap()),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(bal2["balance_paise"], 0, "{bal2}");
 }

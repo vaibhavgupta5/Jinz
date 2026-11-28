@@ -19,6 +19,8 @@ pub struct AppState {
     /// Failed admin logins: (count, first failure time). Locks the login for a while.
     pub admin_fails: Arc<std::sync::Mutex<(u32, std::time::Instant)>>,
     pub razorpay: Option<Arc<(String, String)>>,
+    /// Free credits (paise) a person gets with their first workspace. 0 turns it off.
+    pub welcome_paise: i64,
 }
 
 /// The signed-in user, from a verified Supabase token.

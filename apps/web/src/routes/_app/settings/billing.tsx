@@ -44,7 +44,7 @@ function Billing() {
   }
   return (
     <>
-      <PageHeader title="Credits" description="Credits pay for messages and calls. You only pay for what is used." />
+      <PageHeader title="Credits" description="Credits pay for your WhatsApp messages. You only pay for what is used." />
       <div className="max-w-xl space-y-6">
         <dl className="divide-y rounded-lg border bg-card text-sm">
           <div className="flex justify-between px-4 py-3"><dt className="text-muted-foreground">Available</dt><dd className="tabular text-lg font-semibold">{b ? formatPaise(b.available_paise) : "…"}</dd></div>

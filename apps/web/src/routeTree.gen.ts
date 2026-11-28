@@ -16,6 +16,7 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ResetRouteImport } from './routes/reset'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAgentsRouteImport } from './routes/_app/agents'
+import { Route as AppCallsRouteImport } from './routes/_app/calls'
 import { Route as AppContactsRouteImport } from './routes/_app/contacts'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppLibraryRouteImport } from './routes/_app/library'
@@ -23,9 +24,6 @@ import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppAutomationsIndexRouteImport } from './routes/_app/automations/index'
 import { Route as AppAutomationsIdRouteImport } from './routes/_app/automations/$id'
 import { Route as AppAutomationsNewRouteImport } from './routes/_app/automations/new'
-import { Route as AppCallsIndexRouteImport } from './routes/_app/calls/index'
-import { Route as AppCallsIdRouteImport } from './routes/_app/calls/$id'
-import { Route as AppCallsNewRouteImport } from './routes/_app/calls/new'
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
 import { Route as AppCampaignsIdRouteImport } from './routes/_app/campaigns/$id'
 import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
@@ -68,6 +66,11 @@ const AppAgentsRoute = AppAgentsRouteImport.update({
   path: '/agents',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCallsRoute = AppCallsRouteImport.update({
+  id: '/calls',
+  path: '/calls',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppContactsRoute = AppContactsRouteImport.update({
   id: '/contacts',
   path: '/contacts',
@@ -101,21 +104,6 @@ const AppAutomationsIdRoute = AppAutomationsIdRouteImport.update({
 const AppAutomationsNewRoute = AppAutomationsNewRouteImport.update({
   id: '/automations/new',
   path: '/automations/new',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppCallsIndexRoute = AppCallsIndexRouteImport.update({
-  id: '/calls/',
-  path: '/calls/',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppCallsIdRoute = AppCallsIdRouteImport.update({
-  id: '/calls/$id',
-  path: '/calls/$id',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppCallsNewRoute = AppCallsNewRouteImport.update({
-  id: '/calls/new',
-  path: '/calls/new',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCampaignsIndexRoute = AppCampaignsIndexRouteImport.update({
@@ -161,20 +149,18 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof OnboardingRoute
   '/reset': typeof ResetRoute
   '/agents': typeof AppAgentsRoute
+  '/calls': typeof AppCallsRoute
   '/contacts': typeof AppContactsRoute
   '/inbox': typeof AppInboxRoute
   '/library': typeof AppLibraryRoute
   '/reports': typeof AppReportsRoute
   '/automations/$id': typeof AppAutomationsIdRoute
   '/automations/new': typeof AppAutomationsNewRoute
-  '/calls/$id': typeof AppCallsIdRoute
-  '/calls/new': typeof AppCallsNewRoute
   '/campaigns/$id': typeof AppCampaignsIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/flows/$id': typeof AppFlowsIdRoute
   '/settings/billing': typeof AppSettingsBillingRoute
   '/automations/': typeof AppAutomationsIndexRoute
-  '/calls/': typeof AppCallsIndexRoute
   '/campaigns/': typeof AppCampaignsIndexRoute
   '/flows/': typeof AppFlowsIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
@@ -185,6 +171,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
   '/reset': typeof ResetRoute
   '/agents': typeof AppAgentsRoute
+  '/calls': typeof AppCallsRoute
   '/contacts': typeof AppContactsRoute
   '/inbox': typeof AppInboxRoute
   '/library': typeof AppLibraryRoute
@@ -192,14 +179,11 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/automations/$id': typeof AppAutomationsIdRoute
   '/automations/new': typeof AppAutomationsNewRoute
-  '/calls/$id': typeof AppCallsIdRoute
-  '/calls/new': typeof AppCallsNewRoute
   '/campaigns/$id': typeof AppCampaignsIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/flows/$id': typeof AppFlowsIdRoute
   '/settings/billing': typeof AppSettingsBillingRoute
   '/automations': typeof AppAutomationsIndexRoute
-  '/calls': typeof AppCallsIndexRoute
   '/campaigns': typeof AppCampaignsIndexRoute
   '/flows': typeof AppFlowsIndexRoute
   '/settings': typeof AppSettingsIndexRoute
@@ -212,6 +196,7 @@ export interface FileRoutesById {
   '/onboarding': typeof OnboardingRoute
   '/reset': typeof ResetRoute
   '/_app/agents': typeof AppAgentsRoute
+  '/_app/calls': typeof AppCallsRoute
   '/_app/contacts': typeof AppContactsRoute
   '/_app/inbox': typeof AppInboxRoute
   '/_app/library': typeof AppLibraryRoute
@@ -219,14 +204,11 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/automations/$id': typeof AppAutomationsIdRoute
   '/_app/automations/new': typeof AppAutomationsNewRoute
-  '/_app/calls/$id': typeof AppCallsIdRoute
-  '/_app/calls/new': typeof AppCallsNewRoute
   '/_app/campaigns/$id': typeof AppCampaignsIdRoute
   '/_app/campaigns/new': typeof AppCampaignsNewRoute
   '/_app/flows/$id': typeof AppFlowsIdRoute
   '/_app/settings/billing': typeof AppSettingsBillingRoute
   '/_app/automations/': typeof AppAutomationsIndexRoute
-  '/_app/calls/': typeof AppCallsIndexRoute
   '/_app/campaigns/': typeof AppCampaignsIndexRoute
   '/_app/flows/': typeof AppFlowsIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
@@ -240,20 +222,18 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/reset'
     | '/agents'
+    | '/calls'
     | '/contacts'
     | '/inbox'
     | '/library'
     | '/reports'
     | '/automations/$id'
     | '/automations/new'
-    | '/calls/$id'
-    | '/calls/new'
     | '/campaigns/$id'
     | '/campaigns/new'
     | '/flows/$id'
     | '/settings/billing'
     | '/automations/'
-    | '/calls/'
     | '/campaigns/'
     | '/flows/'
     | '/settings/'
@@ -264,6 +244,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/reset'
     | '/agents'
+    | '/calls'
     | '/contacts'
     | '/inbox'
     | '/library'
@@ -271,14 +252,11 @@ export interface FileRouteTypes {
     | '/'
     | '/automations/$id'
     | '/automations/new'
-    | '/calls/$id'
-    | '/calls/new'
     | '/campaigns/$id'
     | '/campaigns/new'
     | '/flows/$id'
     | '/settings/billing'
     | '/automations'
-    | '/calls'
     | '/campaigns'
     | '/flows'
     | '/settings'
@@ -290,6 +268,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/reset'
     | '/_app/agents'
+    | '/_app/calls'
     | '/_app/contacts'
     | '/_app/inbox'
     | '/_app/library'
@@ -297,14 +276,11 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/automations/$id'
     | '/_app/automations/new'
-    | '/_app/calls/$id'
-    | '/_app/calls/new'
     | '/_app/campaigns/$id'
     | '/_app/campaigns/new'
     | '/_app/flows/$id'
     | '/_app/settings/billing'
     | '/_app/automations/'
-    | '/_app/calls/'
     | '/_app/campaigns/'
     | '/_app/flows/'
     | '/_app/settings/'
@@ -369,6 +345,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/calls': {
+      id: '/_app/calls'
+      path: '/calls'
+      fullPath: '/calls'
+      preLoaderRoute: typeof AppCallsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/contacts': {
       id: '/_app/contacts'
       path: '/contacts'
@@ -416,27 +399,6 @@ declare module '@tanstack/react-router' {
       path: '/automations/new'
       fullPath: '/automations/new'
       preLoaderRoute: typeof AppAutomationsNewRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/calls/': {
-      id: '/_app/calls/'
-      path: '/calls'
-      fullPath: '/calls/'
-      preLoaderRoute: typeof AppCallsIndexRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/calls/$id': {
-      id: '/_app/calls/$id'
-      path: '/calls/$id'
-      fullPath: '/calls/$id'
-      preLoaderRoute: typeof AppCallsIdRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/calls/new': {
-      id: '/_app/calls/new'
-      path: '/calls/new'
-      fullPath: '/calls/new'
-      preLoaderRoute: typeof AppCallsNewRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/campaigns/': {
@@ -493,6 +455,7 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppAgentsRoute: typeof AppAgentsRoute
+  AppCallsRoute: typeof AppCallsRoute
   AppContactsRoute: typeof AppContactsRoute
   AppInboxRoute: typeof AppInboxRoute
   AppLibraryRoute: typeof AppLibraryRoute
@@ -500,14 +463,11 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppAutomationsIdRoute: typeof AppAutomationsIdRoute
   AppAutomationsNewRoute: typeof AppAutomationsNewRoute
-  AppCallsIdRoute: typeof AppCallsIdRoute
-  AppCallsNewRoute: typeof AppCallsNewRoute
   AppCampaignsIdRoute: typeof AppCampaignsIdRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
   AppFlowsIdRoute: typeof AppFlowsIdRoute
   AppSettingsBillingRoute: typeof AppSettingsBillingRoute
   AppAutomationsIndexRoute: typeof AppAutomationsIndexRoute
-  AppCallsIndexRoute: typeof AppCallsIndexRoute
   AppCampaignsIndexRoute: typeof AppCampaignsIndexRoute
   AppFlowsIndexRoute: typeof AppFlowsIndexRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
@@ -515,6 +475,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppAgentsRoute: AppAgentsRoute,
+  AppCallsRoute: AppCallsRoute,
   AppContactsRoute: AppContactsRoute,
   AppInboxRoute: AppInboxRoute,
   AppLibraryRoute: AppLibraryRoute,
@@ -522,14 +483,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppAutomationsIdRoute: AppAutomationsIdRoute,
   AppAutomationsNewRoute: AppAutomationsNewRoute,
-  AppCallsIdRoute: AppCallsIdRoute,
-  AppCallsNewRoute: AppCallsNewRoute,
   AppCampaignsIdRoute: AppCampaignsIdRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,
   AppFlowsIdRoute: AppFlowsIdRoute,
   AppSettingsBillingRoute: AppSettingsBillingRoute,
   AppAutomationsIndexRoute: AppAutomationsIndexRoute,
-  AppCallsIndexRoute: AppCallsIndexRoute,
   AppCampaignsIndexRoute: AppCampaignsIndexRoute,
   AppFlowsIndexRoute: AppFlowsIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,

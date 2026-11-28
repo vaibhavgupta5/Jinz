@@ -50,6 +50,10 @@ async fn main() {
             (Ok(k), Ok(s)) if !k.is_empty() && !s.is_empty() => Some(Arc::new((k, s))),
             _ => None,
         },
+        welcome_paise: std::env::var("WELCOME_CREDITS_PAISE")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1000),
         webhook_secret: Arc::new(
             std::env::var("RAZORPAY_WEBHOOK_SECRET")
                 .unwrap_or_default()

@@ -1,10 +1,12 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { toast } from "sonner";
 import { AuthLayout } from "@/components/app/auth-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, type Me } from "@/lib/api";
+import { formatPaise } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/onboarding")({
@@ -28,7 +30,8 @@ function Onboarding() {
     setBusy(true);
     setError(null);
     try {
-      await api("/orgs", { method: "POST", body: { name } });
+      const r = await api<{ welcome_paise?: number }>("/orgs", { method: "POST", body: { name } });
+      if (r.welcome_paise) toast.success(`${formatPaise(r.welcome_paise)} of free credits added to try Jinz`);
       await navigate({ to: "/" });
     } catch (err) {
       setError((err as Error).message);
@@ -39,7 +42,7 @@ function Onboarding() {
   return (
     <AuthLayout>
       <h1 className="text-2xl font-semibold tracking-tight">Name your workspace</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Usually your business or agency name. You can invite your team next.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Usually your business or agency name. You can invite your team next. New workspaces start with free credits to try WhatsApp campaigns.</p>
       <form className="mt-8 space-y-6" onSubmit={submit}>
         <div className="space-y-2">
           <Label htmlFor="name">Workspace name</Label>
