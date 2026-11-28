@@ -219,7 +219,7 @@ function CampaignPage() {
               <p className="px-6 py-12 text-center text-sm text-muted-foreground">{d.recipients.length === 0 ? "No one yet. The list is made when you start the campaign." : "No one in this view."}</p>
             ) : (
               <Table containerClassName="rounded-none border-0 border-t-0">
-                <TableHeader><TableRow><TableHead className="pl-5">Person</TableHead><TableHead>Result</TableHead>{variants.length > 1 ? <TableHead>Version</TableHead> : null}<TableHead>Via</TableHead><TableHead>Note</TableHead><TableHead className="pr-5 text-right">Updated</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead className="pl-5">Person</TableHead><TableHead>Result</TableHead>{variants.length > 1 ? <TableHead>Version</TableHead> : null}<TableHead>Message sent</TableHead><TableHead>Via</TableHead><TableHead>Note</TableHead><TableHead className="pr-5 text-right">Updated</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {rows.map((r) => (
                     <TableRow key={r.contact_id}>
@@ -229,6 +229,10 @@ function CampaignPage() {
                       </TableCell>
                       <TableCell><StatusBadge {...(recipientTone[r.status] ?? { tone: "neutral" as Tone, label: r.status })} /></TableCell>
                       {variants.length > 1 ? <TableCell>{r.variant ?? "—"}</TableCell> : null}
+                      <TableCell className="max-w-64">
+                        {r.sent_text ? <span className="line-clamp-2 text-sm" title={r.sent_text}>{r.sent_text}</span> : <span className="text-muted-foreground">—</span>}
+                        {r.sent_text && !r.name ? <p className="mt-0.5 text-xs text-muted-foreground">No saved name, used “{c.name_fallback || "there"}”</p> : null}
+                      </TableCell>
                       <TableCell className="text-muted-foreground">{r.via ?? "—"}</TableCell>
                       <TableCell className="max-w-56 text-muted-foreground"><span className="line-clamp-2 text-sm">{r.error ? `${r.error}${r.error_kind ? ` · ${kindLabel[r.error_kind] ?? r.error_kind}` : ""}` : r.next_attempt_at ? `Trying again ${formatIST(r.next_attempt_at)}` : r.attempts > 1 ? `${r.attempts} tries` : "—"}</span></TableCell>
                       <TableCell className="tabular whitespace-nowrap pr-5 text-right text-muted-foreground">{formatIST(r.at)}</TableCell>

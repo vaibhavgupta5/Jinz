@@ -39,6 +39,25 @@ pub fn render(template: &str, vars: &HashMap<String, String>, rng: &mut impl Rng
     out
 }
 
+/// Clean up a rendered message: a missing value should not leave "Hi ," or double spaces.
+pub fn tidy(text: &str) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            let joined = l.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut out = String::with_capacity(joined.len());
+            for c in joined.chars() {
+                if matches!(c, ',' | '.' | '!' | '?' | ';' | ':') && out.ends_with(' ') {
+                    out.pop();
+                }
+                out.push(c);
+            }
+            out
+        })
+        .collect();
+    lines.join("\n").trim().to_string()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Speed {
     Safe,
@@ -248,5 +267,16 @@ mod keyword_tests {
             Some("contains"),
             "Hey, what is the price?"
         ));
+    }
+}
+
+#[cfg(test)]
+mod tidy_tests {
+    use super::tidy;
+    #[test]
+    fn closes_gaps_left_by_missing_values() {
+        assert_eq!(tidy("Hi , welcome  to Jinz !"), "Hi, welcome to Jinz!");
+        assert_eq!(tidy("  \n "), "");
+        assert_eq!(tidy("Hi\nthere"), "Hi\nthere");
     }
 }

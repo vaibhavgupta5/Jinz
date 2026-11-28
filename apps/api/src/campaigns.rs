@@ -330,15 +330,15 @@ pub async fn detail(
     let numbers: Vec<Value> = accts.iter().map(|a| json!({ "id": a.get::<Uuid, _>("id"), "name": a.get::<Option<String>, _>("display_name"), "status": a.get::<String, _>("status"), "phone": a.get::<Option<String>, _>("phone_e164"), "health": a.get::<i16, _>("health_score") })).collect();
     let all_connected = !numbers.is_empty() && numbers.iter().all(|n| n["status"] == "connected");
     let any_connected = numbers.iter().any(|n| n["status"] == "connected");
-    let rows = sqlx::query("select ct.id, ct.name, ct.phone_e164, r.status, r.last_error, r.error_kind, r.variant, r.attempt as attempts, r.next_attempt_at, r.updated_at, a.display_name as via
-                            from campaign_recipients r join contacts ct on ct.id = r.contact_id left join wa_accounts a on a.id = r.account_id
+    let rows = sqlx::query("select ct.id, ct.name, ct.phone_e164, r.status, r.last_error, r.error_kind, r.variant, r.attempt as attempts, r.next_attempt_at, r.updated_at, a.display_name as via, m.body as sent_text
+                            from campaign_recipients r join contacts ct on ct.id = r.contact_id left join wa_accounts a on a.id = r.account_id left join messages m on m.id = r.message_id
                             where r.campaign_id = $1 order by case r.status when 'failed' then 0 when 'uncertain' then 1 when 'pending' then 2 else 3 end, r.updated_at desc limit 300")
         .bind(id).fetch_all(&s.db.pool).await.map_err(db)?;
     let recipients: Vec<Value> = rows.iter().map(|x| json!({
         "contact_id": x.get::<Uuid, _>("id"), "name": x.get::<Option<String>, _>("name"), "phone": x.get::<String, _>("phone_e164"),
         "status": x.get::<String, _>("status"), "error": x.get::<Option<String>, _>("last_error"), "error_kind": x.get::<Option<String>, _>("error_kind"),
         "variant": x.get::<Option<String>, _>("variant"), "attempts": x.get::<i32, _>("attempts"), "next_attempt_at": x.get::<Option<chrono::DateTime<chrono::Utc>>, _>("next_attempt_at"),
-        "via": x.get::<Option<String>, _>("via"), "at": x.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"),
+        "via": x.get::<Option<String>, _>("via"), "sent_text": x.get::<Option<String>, _>("sent_text"), "at": x.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"),
     })).collect();
     let totals = sqlx::query("select status, count(*) as n from campaign_recipients where campaign_id = $1 group by status").bind(id).fetch_all(&s.db.pool).await.map_err(db)?;
     let counts: serde_json::Map<String, Value> = totals

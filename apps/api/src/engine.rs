@@ -13,7 +13,7 @@ use jinz_wa::plan::{
     classify, next_gap, pick_account, retry_at, Candidate, Distribution, ErrorKind, Pacing,
     PacingState, RetryPolicy, Window,
 };
-use jinz_wa::{daily_cap, render, SendError};
+use jinz_wa::{daily_cap, render, tidy, SendError};
 use rand::SeedableRng;
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -363,12 +363,13 @@ where
             vars.insert("name".into(), n);
         }
         None => {
-            if let (true, Some(f)) = (
-                body.contains("{name}"),
-                content["name_fallback"]
+            // No saved name: use the campaign's fallback, or "there".
+            if body.contains("{name}") {
+                let f = content["name_fallback"]
                     .as_str()
-                    .filter(|f| !f.trim().is_empty()),
-            ) {
+                    .map(str::trim)
+                    .filter(|f| !f.is_empty())
+                    .unwrap_or("there");
                 vars.insert("name".into(), f.to_string());
             }
         }
@@ -380,9 +381,16 @@ where
             }
         }
     }
-    let text = render(&body, &vars, &mut rng);
+    let text = tidy(&render(&body, &vars, &mut rng));
 
-    let result = send(account, phone, text.clone()).await;
+    // Never send an empty message because every value was missing.
+    let result = if text.is_empty() {
+        Err(SendError::Other(
+            "invalid message: nothing left after filling in the details".into(),
+        ))
+    } else {
+        send(account, phone, text.clone()).await
+    };
     let kind = result.as_ref().err().map(classify);
 
     if kind == Some(ErrorKind::Account) {

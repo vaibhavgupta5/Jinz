@@ -134,7 +134,7 @@ export type CampaignDetail = {
   };
   counts: Record<string, number>;
   variant_stats: { key: string; sent: number; replied: number }[];
-  recipients: { contact_id: string; name: string | null; phone: string; status: string; error: string | null; error_kind: string | null; variant: string | null; attempts: number; next_attempt_at: string | null; via: string | null; at: string }[];
+  recipients: { contact_id: string; name: string | null; phone: string; status: string; error: string | null; error_kind: string | null; variant: string | null; attempts: number; next_attempt_at: string | null; via: string | null; sent_text: string | null; at: string }[];
 };
 
 export const sourceLabel = (s: string | null): string => (s === "csv" ? "Uploaded file" : s === "whatsapp" ? "Messaged you first" : s === "paste" ? "Pasted list" : "Added by hand");
