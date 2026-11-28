@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const SECRET: &[u8] = b"test-secret-test-secret-test-secret";
-const MIGRATIONS: [&str; 10] = [
+const MIGRATIONS: [&str; 11] = [
     include_str!("../../../supabase/tests/prelude.sql"),
     include_str!("../../../supabase/migrations/20260101000001_tenancy.sql"),
     include_str!("../../../supabase/migrations/20260101000002_whatsapp_contacts.sql"),
@@ -25,6 +25,7 @@ const MIGRATIONS: [&str; 10] = [
     include_str!("../../../supabase/migrations/20260101000007_voices_seed.sql"),
     include_str!("../../../supabase/migrations/20260101000008_wa_connect.sql"),
     include_str!("../../../supabase/migrations/20260101000009_campaign_engine_v2.sql"),
+    include_str!("../../../supabase/migrations/20260101000010_flows.sql"),
 ];
 
 struct Harness {
@@ -2044,4 +2045,339 @@ async fn ab_test_name_fallback_clone_schedule_and_window() {
         0,
         "not before its start time"
     );
+}
+
+fn nurture_graph() -> Value {
+    json!({
+      "nodes": [
+        {"id": "t", "type": "trigger_keyword", "data": {"words": ["price"]}},
+        {"id": "s1", "type": "send", "data": {"body": "Hi {name}, plans start at Rs 499"}},
+        {"id": "g", "type": "tag", "data": {"tag": "asked-price"}},
+        {"id": "w", "type": "wait_reply", "data": {"minutes": 60}},
+        {"id": "yes", "type": "send", "data": {"body": "Great, here is the link"}},
+        {"id": "no", "type": "send", "data": {"body": "Still interested?"}},
+        {"id": "e", "type": "end", "data": {}}
+      ],
+      "edges": [
+        {"id": "1", "source": "t", "target": "s1"}, {"id": "2", "source": "s1", "target": "g"}, {"id": "3", "source": "g", "target": "w"},
+        {"id": "4", "source": "w", "target": "yes", "sourceHandle": "replied"}, {"id": "5", "source": "w", "target": "no", "sourceHandle": "timeout"},
+        {"id": "6", "source": "yes", "target": "e"}, {"id": "7", "source": "no", "target": "e"}
+      ]
+    })
+}
+
+async fn queued(h: &Harness) -> Vec<String> {
+    sqlx::query_scalar("select body from messages where sent_by = 'automation' and status = 'queued' order by created_at, id").fetch_all(&h.pool).await.unwrap()
+}
+
+#[tokio::test]
+async fn flows_start_wait_for_replies_and_branch() {
+    use jinz_api::flow::{on_inbound, tick};
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+
+    let (s, f) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/flows"),
+            Some(&tok),
+            Some(json!({"name": "Nurture"})),
+        )
+        .await;
+    assert_eq!(s, 201);
+    let fid = f["id"].as_str().unwrap().to_string();
+    let uri = format!("/orgs/{org}/flows/{fid}");
+    // A broken graph can be saved as a draft but cannot be turned on.
+    let mut broken = nurture_graph();
+    broken["edges"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| e["id"] != "5");
+    let (s, r) = h
+        .call(
+            "PUT",
+            &uri,
+            Some(&tok),
+            Some(json!({"name": "Nurture", "graph": broken})),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert!(!r["problems"].as_array().unwrap().is_empty());
+    let (s, e) = h
+        .call("PATCH", &uri, Some(&tok), Some(json!({"status": "on"})))
+        .await;
+    assert_eq!(s, 400);
+    assert!(
+        e["error"].as_str().unwrap().contains("Fix this first"),
+        "{e}"
+    );
+    let (s, _) = h
+        .call(
+            "PUT",
+            &uri,
+            Some(&tok),
+            Some(json!({"name": "Nurture", "graph": nurture_graph()})),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        h.call("PATCH", &uri, Some(&tok), Some(json!({"status": "on"})))
+            .await
+            .0,
+        200
+    );
+
+    // Two people write "price". Asha replies later; Raj never does.
+    let asha = db
+        .ingest_inbound(org_id, acct, "+919811111111", "what is the price", "w1")
+        .await
+        .unwrap();
+    let raj = db
+        .ingest_inbound(org_id, acct, "+919822222222", "price?", "w2")
+        .await
+        .unwrap();
+    assert_eq!(
+        on_inbound(&db, org_id, acct, &asha, "what is the price")
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        on_inbound(&db, org_id, acct, &raj, "price?").await.unwrap(),
+        1
+    );
+    assert_eq!(
+        on_inbound(&db, org_id, acct, &asha, "what is the price")
+            .await
+            .unwrap(),
+        0,
+        "already in the flow"
+    );
+    sqlx::query("update contacts set name = 'Asha' where phone_e164 = '+919811111111'")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+
+    let t0 = chrono::Utc::now();
+    tick(&db, t0 + chrono::Duration::seconds(5)).await.unwrap();
+    let q = queued(&h).await;
+    assert_eq!(q.len(), 2);
+    assert!(
+        q.contains(&"Hi Asha, plans start at Rs 499".to_string())
+            && q.contains(&"Hi there, plans start at Rs 499".to_string()),
+        "{q:?}"
+    );
+    let tagged: i64 =
+        sqlx::query_scalar("select count(*) from contacts where 'asked-price' = any(tags)")
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!(tagged, 2);
+
+    // Asha replies inside the hour: she takes the "replied" path. Raj times out.
+    let again = db
+        .ingest_inbound(org_id, acct, "+919811111111", "yes please", "w3")
+        .await
+        .unwrap();
+    on_inbound(&db, org_id, acct, &again, "yes please")
+        .await
+        .unwrap();
+    tick(&db, t0 + chrono::Duration::minutes(10)).await.unwrap();
+    assert!(queued(&h)
+        .await
+        .contains(&"Great, here is the link".to_string()));
+    assert!(
+        !queued(&h).await.contains(&"Still interested?".to_string()),
+        "not yet: Raj still has time"
+    );
+    tick(&db, t0 + chrono::Duration::minutes(90)).await.unwrap();
+    let q = queued(&h).await;
+    assert_eq!(
+        q.iter().filter(|x| *x == "Still interested?").count(),
+        1,
+        "only Raj got the nudge: {q:?}"
+    );
+    let (_, runs) = h
+        .call("GET", &format!("{uri}/runs"), Some(&tok), None)
+        .await;
+    assert_eq!(runs["counts"]["done"], 2);
+    let run_id = runs["runs"][0]["id"].as_str().unwrap();
+    let (_, ev) = h
+        .call(
+            "GET",
+            &format!("{uri}/runs/{run_id}/events"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert!(ev["events"].as_array().unwrap().len() >= 4);
+
+    // Opting out mid-flow stops the run.
+    let sam = db
+        .ingest_inbound(org_id, acct, "+919833333333", "price", "w9")
+        .await
+        .unwrap();
+    on_inbound(&db, org_id, acct, &sam, "price").await.unwrap();
+    db.ingest_inbound(org_id, acct, "+919833333333", "STOP", "w10")
+        .await
+        .unwrap();
+    let before = queued(&h).await.len();
+    tick(&db, t0 + chrono::Duration::minutes(100))
+        .await
+        .unwrap();
+    assert_eq!(
+        queued(&h).await.len(),
+        before,
+        "nothing is sent to someone who opted out"
+    );
+    let st: String = sqlx::query_scalar("select status from flow_runs where contact_id = $1")
+        .bind(sam.contact_id)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(st, "stopped");
+}
+
+#[tokio::test]
+async fn flows_split_conditions_and_scheduled_start() {
+    use jinz_api::flow::tick;
+    let h = harness!();
+    let (tok, org, _) = org_with_owner(&h, "o@x.com").await;
+    let org_id: Uuid = org.parse().unwrap();
+    let acct = wa_account(&h, &org, 300).await;
+    let db = Db::from_pool(h.pool.clone());
+    let csv: String = std::iter::once("phone,city".to_string())
+        .chain((0..20).map(|i| {
+            format!(
+                "9876543{i:02}0,{}",
+                if i % 2 == 0 { "Pune" } else { "Delhi" }
+            )
+        }))
+        .collect::<Vec<_>>()
+        .join("\n");
+    h.call(
+        "POST",
+        &format!("/orgs/{org}/contacts/import"),
+        Some(&tok),
+        Some(json!({"csv": csv, "tag": "diwali"})),
+    )
+    .await;
+
+    // At a set time, everyone tagged diwali enters; Pune people get one message, everyone else gets another via an even split.
+    let at = (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339();
+    let graph = json!({
+      "nodes": [
+        {"id": "t", "type": "trigger_time", "data": {"at": at, "tag": "diwali"}},
+        {"id": "c", "type": "condition", "data": {"kind": "field", "field": "City", "equals": "pune"}},
+        {"id": "p", "type": "send", "data": {"body": "Pune offer"}},
+        {"id": "x", "type": "split", "data": {"percent": 50}},
+        {"id": "a", "type": "send", "data": {"body": "Version A"}},
+        {"id": "b", "type": "send", "data": {"body": "Version B"}},
+        {"id": "e", "type": "end", "data": {}}
+      ],
+      "edges": [
+        {"id": "1", "source": "t", "target": "c"},
+        {"id": "2", "source": "c", "target": "p", "sourceHandle": "yes"}, {"id": "3", "source": "c", "target": "x", "sourceHandle": "no"},
+        {"id": "4", "source": "x", "target": "a", "sourceHandle": "a"}, {"id": "5", "source": "x", "target": "b", "sourceHandle": "b"},
+        {"id": "6", "source": "p", "target": "e"}, {"id": "7", "source": "a", "target": "e"}, {"id": "8", "source": "b", "target": "e"}
+      ]
+    });
+    let (_, f) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/flows"),
+            Some(&tok),
+            Some(json!({"name": "Diwali"})),
+        )
+        .await;
+    let uri = format!("/orgs/{org}/flows/{}", f["id"].as_str().unwrap());
+    let (s, r) = h
+        .call(
+            "PUT",
+            &uri,
+            Some(&tok),
+            Some(json!({"name": "Diwali", "graph": graph, "settings": {"account_id": acct}})),
+        )
+        .await;
+    assert_eq!(
+        (s, r["problems"].as_array().unwrap().len()),
+        (200, 0),
+        "{r}"
+    );
+    assert_eq!(
+        h.call("PATCH", &uri, Some(&tok), Some(json!({"status": "on"})))
+            .await
+            .0,
+        200
+    );
+
+    let now = chrono::Utc::now();
+    let r = tick(&db, now).await.unwrap();
+    assert_eq!(r.enrolled, 20);
+    tick(&db, now + chrono::Duration::seconds(10))
+        .await
+        .unwrap();
+    let q = queued(&h).await;
+    assert_eq!(q.len(), 20);
+    assert_eq!(
+        q.iter().filter(|x| *x == "Pune offer").count(),
+        10,
+        "the 10 Pune people"
+    );
+    let (a, b) = (
+        q.iter().filter(|x| *x == "Version A").count(),
+        q.iter().filter(|x| *x == "Version B").count(),
+    );
+    assert_eq!(a + b, 10);
+    assert!(a > 0 && b > 0, "the split sends both versions, got {a}/{b}");
+    // The start fires once only.
+    assert_eq!(
+        tick(&db, now + chrono::Duration::minutes(5))
+            .await
+            .unwrap()
+            .enrolled,
+        0
+    );
+
+    // Test button: runs one contact now.
+    let (_, list) = h
+        .call(
+            "GET",
+            &format!("/orgs/{org}/contacts?limit=1"),
+            Some(&tok),
+            None,
+        )
+        .await;
+    let cid = list["contacts"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("{uri}/test"),
+            Some(&tok),
+            Some(json!({"contact_id": cid}))
+        )
+        .await
+        .0,
+        200,
+        "a finished run can be tried again"
+    );
+    assert_eq!(
+        h.call(
+            "POST",
+            &format!("{uri}/test"),
+            Some(&tok),
+            Some(json!({"contact_id": cid}))
+        )
+        .await
+        .0,
+        400,
+        "but not twice at once"
+    );
+    // Another workspace cannot see or run it.
+    let (other, _, _) = org_with_owner(&h, "z@x.com").await;
+    assert_eq!(h.call("GET", &uri, Some(&other), None).await.0, 403);
+    let _ = org_id;
 }

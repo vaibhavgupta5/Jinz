@@ -1746,6 +1746,7 @@ dependencies = [
  "jinz-core",
  "jinz-db",
  "jinz-wa",
+ "rand 0.8.8",
  "serde_json",
  "sqlx",
  "tokio",

@@ -5,6 +5,7 @@ mod campaigns;
 mod contacts;
 pub mod engine;
 mod error;
+pub mod flow;
 mod inbox;
 mod library;
 mod orgs;
@@ -24,6 +25,20 @@ use serde_json::{json, Value};
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/orgs/{org_id}/flows", get(flow::list).post(flow::create))
+        .route(
+            "/orgs/{org_id}/flows/{id}",
+            get(flow::get)
+                .put(flow::save)
+                .patch(flow::set_status)
+                .delete(flow::delete),
+        )
+        .route("/orgs/{org_id}/flows/{id}/runs", get(flow::runs))
+        .route(
+            "/orgs/{org_id}/flows/{id}/runs/{run}/events",
+            get(flow::run_events),
+        )
+        .route("/orgs/{org_id}/flows/{id}/test", post(flow::test))
         .route("/admin/login", post(admin::login))
         .route("/admin/orgs", get(admin::orgs))
         .route("/admin/health", get(admin::health))

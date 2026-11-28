@@ -253,12 +253,26 @@ pub async fn update(
     if tags.len() > 20 {
         return Err(ApiError::BadRequest("Use up to 20 tags.".into()));
     }
+    let before: Vec<String> =
+        sqlx::query_scalar("select tags from contacts where id = $1 and org_id = $2")
+            .bind(id)
+            .bind(org)
+            .fetch_optional(&s.db.pool)
+            .await
+            .map_err(jinz_db::DbError::from)?
+            .unwrap_or_default();
     let n = sqlx::query("update contacts set name = $3, email = $4, tags = $5, updated_at = now() where id = $1 and org_id = $2")
         .bind(id).bind(org).bind(name).bind(email).bind(&tags)
         .execute(&s.db.pool).await.map_err(jinz_db::DbError::from)?.rows_affected();
     if n == 0 {
         return Err(ApiError::NotFound);
     }
+    let added: Vec<String> = tags
+        .iter()
+        .filter(|t| !before.contains(t))
+        .cloned()
+        .collect();
+    crate::flow::on_tags_added(&s.db, org, id, &added).await?;
     Ok(Json(json!({ "ok": true })))
 }
 

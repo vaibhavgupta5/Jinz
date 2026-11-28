@@ -7,9 +7,10 @@
 //! Sessions are stored as SQLite files in WA_DATA_DIR (a Docker volume). See docs/DECISIONS.md.
 
 use jinz_api::automation;
-use jinz_api::engine;
+use jinz_api::{engine, flow};
 use jinz_db::Db;
 use jinz_wa::{SendError, Sender};
+use rand::Rng;
 use sqlx::Row;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -52,6 +53,8 @@ impl Sender for WaSender {
 struct Ctx {
     db: Db,
     registry: Registry,
+    /// Earliest time each number may send its next automated message.
+    next_auto: Mutex<HashMap<Uuid, std::time::Instant>>,
     data_dir: PathBuf,
 }
 
@@ -74,6 +77,7 @@ async fn main() {
     let ctx = Arc::new(Ctx {
         db: Db::connect(&url).await.expect("connect to database"),
         registry: Arc::new(Mutex::new(HashMap::new())),
+        next_auto: Mutex::new(HashMap::new()),
         data_dir,
     });
     info!("wa-engine started");
@@ -86,6 +90,16 @@ async fn main() {
         }
         if let Err(e) = automation::run_due(&ctx.db, chrono::Utc::now()).await {
             warn!(error = ?e, "automations");
+        }
+        match flow::tick(&ctx.db, chrono::Utc::now()).await {
+            Ok(r) if r.enrolled + u64::from(r.steps) + u64::from(r.finished) > 0 => info!(
+                enrolled = r.enrolled,
+                steps = r.steps,
+                finished = r.finished,
+                "flows"
+            ),
+            Ok(_) => {}
+            Err(e) => warn!(error = ?e, "flows"),
         }
         // One step for every running campaign: pacing, retries, numbers, schedules and costs live in the engine.
         let send = |account: Uuid, phone: String, text: String| {
@@ -258,6 +272,9 @@ async fn inbound(db: Db, org: Uuid, account: Uuid, ctx: MessageContext) {
             if let Err(e) = automation::on_inbound(&db, org, &ing, &text).await {
                 warn!(error = ?e, "start automations");
             }
+            if let Err(e) = flow::on_inbound(&db, org, account, &ing, &text).await {
+                warn!(error = ?e, "start flows");
+            }
         }
         Err(e) => warn!(error = ?e, "save inbound message"),
     }
@@ -266,7 +283,7 @@ async fn inbound(db: Db, org: Uuid, account: Uuid, ctx: MessageContext) {
 /// Send replies and automation messages that are waiting.
 async fn dispatch_queued(ctx: &Arc<Ctx>) -> Result<(), sqlx::Error> {
     let rows = sqlx::query(
-        "select m.id, m.body, c.phone_e164, c.wa_consent, cv.wa_account_id
+        "select m.id, m.body, m.sent_by, c.phone_e164, c.wa_consent, cv.wa_account_id
          from messages m join conversations cv on cv.id = m.conversation_id join contacts c on c.id = cv.contact_id
          where m.direction = 'out' and m.status = 'queued' order by m.created_at limit 50",
     )
@@ -277,6 +294,24 @@ async fn dispatch_queued(ctx: &Arc<Ctx>) -> Result<(), sqlx::Error> {
         let account: Uuid = r.get("wa_account_id");
         let client = ctx.registry.lock().unwrap().get(&account).cloned();
         let Some(client) = client else { continue };
+        // Replies typed by a person go at once. Automated messages (automations and flows) are spaced out per number,
+        // so enrolling a big list can never send a burst.
+        if r.get::<String, _>("sent_by") != "user" {
+            let ready = ctx
+                .next_auto
+                .lock()
+                .unwrap()
+                .get(&account)
+                .is_none_or(|t| *t <= std::time::Instant::now());
+            if !ready {
+                continue;
+            }
+            let gap = rand::thread_rng().gen_range(10..=25);
+            ctx.next_auto.lock().unwrap().insert(
+                account,
+                std::time::Instant::now() + Duration::from_secs(gap),
+            );
+        }
         let result = if r.get::<String, _>("wa_consent") == "opted_out" {
             Err(SendError::Other(
                 "This person asked not to be messaged".into(),
