@@ -140,11 +140,10 @@ export type CampaignDetail = {
 export const sourceLabel = (s: string | null): string => (s === "csv" ? "Uploaded file" : s === "whatsapp" ? "Messaged you first" : s === "paste" ? "Pasted list" : "Added by hand");
 
 export type VoiceSetup = {
-  own_key: boolean;
   can_call: boolean;
   rate_paise: number;
   ai_providers: string[];
-  numbers: { id: string; e164: string; label: string | null }[];
+  numbers: { id: string; e164: string }[];
   clips: { id: string; name: string; type: string | null; bytes: number | null; created_at: string }[];
 };
 export type VoiceCampaignRow = { id: string; name: string; status: string; source: string; note: string | null; spent_paise: number; estimate_paise: number; created_at: string; total: number; answered: number; missed: number; failed: number; waiting: number };

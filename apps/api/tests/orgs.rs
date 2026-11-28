@@ -2480,23 +2480,33 @@ async fn phone_campaign_speaks_per_person_places_calls_and_charges_by_the_minute
             .bind(org_id).bind(name).bind(phone).bind(dnd)
             .execute(&h.pool).await.unwrap();
     }
-    let (st, num) = h
-        .call(
-            "POST",
-            &format!("/orgs/{org}/voice/numbers"),
-            Some(&tok),
-            Some(json!({ "e164": "80 1234 5678" })),
-        )
+    std::env::set_var("EDESY_FROM_NUMBERS", "80 1234 5678, 8012345679");
+    let (st, setup) = h
+        .call("GET", &format!("/orgs/{org}/voice/setup"), Some(&tok), None)
         .await;
-    assert_eq!(st, 201, "{num}");
-    assert_eq!(num["e164"], "+918012345678");
+    assert_eq!(st, 200, "{setup}");
+    assert_eq!(setup["can_call"], true);
+    assert_eq!(setup["numbers"][0]["e164"], "+918012345678");
+    assert_eq!(setup["numbers"].as_array().unwrap().len(), 2);
     let body = |attested: bool| {
         json!({
             "name": "Diwali offer", "source": "text", "text": "Hello {name}, Jinz here. Big sale this week. Thank you.",
-            "language": "en-IN", "from_number_id": num["id"], "tag": "leads", "name_fallback": "friend", "attested": attested,
+            "language": "en-IN", "from_number": "+918012345678", "tag": "leads", "name_fallback": "friend", "attested": attested,
         })
     };
 
+    // A number we do not hold is refused.
+    let mut other = body(true);
+    other["from_number"] = json!("+919000000000");
+    let (st, _) = h
+        .call(
+            "POST",
+            &format!("/orgs/{org}/voice/campaigns"),
+            Some(&tok),
+            Some(other),
+        )
+        .await;
+    assert_eq!(st, 400);
     // They must confirm consent first.
     let (st, _) = h
         .call(

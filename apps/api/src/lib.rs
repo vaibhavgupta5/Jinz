@@ -181,11 +181,6 @@ pub fn app(state: AppState) -> Router {
             post(settings::verify_payment),
         )
         .route("/orgs/{org_id}/voice/setup", get(voice::setup))
-        .route("/orgs/{org_id}/voice/numbers", post(voice::add_number))
-        .route(
-            "/orgs/{org_id}/voice/numbers/{id}",
-            delete(voice::delete_number),
-        )
         .route(
             "/orgs/{org_id}/voice/clips",
             post(voice::upload_clip).layer(axum::extract::DefaultBodyLimit::max(9 * 1024 * 1024)),

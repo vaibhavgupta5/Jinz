@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 const RATE_KEY: &str = "call.outbound.per_min";
 const MAX_AUDIO_BYTES: usize = 8 * 1024 * 1024;
-const ROUTE_ERR: &str = "Add your Edesy API key in Settings first.";
+const ROUTE_ERR: &str = "Phone calling is not switched on yet.";
 
 fn db(e: sqlx::Error) -> ApiError {
     DbError::from(e).into()
@@ -39,15 +39,21 @@ async fn rate_paise(pool: &sqlx::PgPool) -> Result<i64, sqlx::Error> {
     .unwrap_or(100))
 }
 
-/// The Edesy account to use: the customer's own key, or ours. The bool says it is their own.
-async fn edesy_for(s: &AppState, org: Uuid) -> Result<Option<(Edesy, bool)>, ApiError> {
-    if let Some(k) = settings::read_key(s, org, "edesy").await? {
-        return Ok(Some((Edesy::new(k), true)));
-    }
-    Ok(std::env::var("EDESY_API_KEY")
+/// Our Edesy account (EDESY_API_KEY). Customers pay us in credits and never see this key.
+fn edesy() -> Option<Edesy> {
+    std::env::var("EDESY_API_KEY")
         .ok()
         .filter(|k| !k.trim().is_empty())
-        .map(|k| (Edesy::new(k), false)))
+        .map(Edesy::new)
+}
+
+/// The numbers we hold on Edesy that customers call from (EDESY_FROM_NUMBERS, comma separated).
+fn from_numbers() -> Vec<String> {
+    std::env::var("EDESY_FROM_NUMBERS")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(clean_e164)
+        .collect()
 }
 
 // ---------- file storage (Supabase Storage over its HTTP API) ----------
@@ -163,10 +169,6 @@ pub async fn setup(
     Path(org): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     s.authorize(org, c.sub, Permission::View).await?;
-    let own = settings::read_key(&s, org, "edesy").await?.is_some();
-    let platform = std::env::var("EDESY_API_KEY").is_ok_and(|k| !k.trim().is_empty());
-    let numbers = sqlx::query("select id, e164, label from phone_numbers where org_id = $1 and carrier = 'edesy' order by created_at")
-        .bind(org).fetch_all(&s.db.pool).await.map_err(db)?;
     let clips = sqlx::query("select id, name, content_type, bytes, created_at from audio_clips where org_id = $1 and call_key is not null order by created_at desc limit 50")
         .bind(org).fetch_all(&s.db.pool).await.map_err(db)?;
     let keys = sqlx::query_scalar::<_, String>(
@@ -174,22 +176,15 @@ pub async fn setup(
     )
     .bind(org).fetch_all(&s.db.pool).await.map_err(db)?;
     Ok(Json(json!({
-        "own_key": own,
-        "can_call": own || platform,
+        "can_call": edesy().is_some() && !from_numbers().is_empty(),
         "rate_paise": rate_paise(&s.db.pool).await.map_err(db)?,
         "ai_providers": keys,
-        "numbers": numbers.iter().map(|r| json!({ "id": r.get::<Uuid, _>("id"), "e164": r.get::<String, _>("e164"), "label": r.get::<Option<String>, _>("label") })).collect::<Vec<_>>(),
+        "numbers": from_numbers().iter().map(|n| json!({ "id": n, "e164": n })).collect::<Vec<_>>(),
         "clips": clips.iter().map(|r| json!({
             "id": r.get::<Uuid, _>("id"), "name": r.get::<String, _>("name"),
             "type": r.get::<Option<String>, _>("content_type"), "bytes": r.get::<Option<i32>, _>("bytes"),
             "created_at": r.get::<DateTime<Utc>, _>("created_at") })).collect::<Vec<_>>(),
     })))
-}
-
-#[derive(Deserialize)]
-pub struct NumberInput {
-    e164: String,
-    label: Option<String>,
 }
 
 fn clean_e164(raw: &str) -> Option<String> {
@@ -201,43 +196,6 @@ fn clean_e164(raw: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("+{d}"))
-}
-
-pub async fn add_number(
-    State(s): State<AppState>,
-    AuthUser(c): AuthUser,
-    Path(org): Path<Uuid>,
-    Json(b): Json<NumberInput>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    s.authorize(org, c.sub, Permission::ManageSettings).await?;
-    let e164 = clean_e164(&b.e164).ok_or_else(|| {
-        ApiError::BadRequest(
-            "Enter the Indian number you bought on Edesy, for example 80 1234 5678.".into(),
-        )
-    })?;
-    let id = jinz_core::new_id();
-    let n = sqlx::query("insert into phone_numbers (id, org_id, carrier, e164, label) values ($1,$2,'edesy',$3,$4) on conflict (e164) do nothing")
-        .bind(id).bind(org).bind(&e164).bind(b.label.as_deref().map(str::trim).filter(|l| !l.is_empty()))
-        .execute(&s.db.pool).await.map_err(db)?.rows_affected();
-    if n == 0 {
-        return Err(ApiError::Conflict("That number is already added."));
-    }
-    Ok((StatusCode::CREATED, Json(json!({ "id": id, "e164": e164 }))))
-}
-
-pub async fn delete_number(
-    State(s): State<AppState>,
-    AuthUser(c): AuthUser,
-    Path((org, id)): Path<(Uuid, Uuid)>,
-) -> Result<Json<Value>, ApiError> {
-    s.authorize(org, c.sub, Permission::ManageSettings).await?;
-    sqlx::query("delete from phone_numbers where id = $1 and org_id = $2 and carrier = 'edesy'")
-        .bind(id)
-        .bind(org)
-        .execute(&s.db.pool)
-        .await
-        .map_err(db)?;
-    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -460,7 +418,7 @@ pub struct CampaignInput {
     /// hi-IN | en-IN
     language: Option<String>,
     clip_id: Option<Uuid>,
-    from_number_id: Uuid,
+    from_number: String,
     tag: Option<String>,
     name_fallback: Option<String>,
     /// The sender says these people agreed to calls and are not on the Do Not Disturb list.
@@ -512,22 +470,12 @@ pub async fn create(
             ))
         }
     }
-    let from_ok: i64 = sqlx::query_scalar(
-        "select count(*) from phone_numbers where id = $1 and org_id = $2 and carrier = 'edesy'",
-    )
-    .bind(b.from_number_id)
-    .bind(org)
-    .fetch_one(&s.db.pool)
-    .await
-    .map_err(db)?;
-    if from_ok == 0 {
-        return Err(ApiError::BadRequest(
-            "Choose the number to call from. Add it first if you have not.".into(),
-        ));
-    }
-    let Some((_, own_key)) = edesy_for(&s, org).await? else {
+    let from = clean_e164(&b.from_number)
+        .filter(|n| from_numbers().contains(n))
+        .ok_or_else(|| ApiError::BadRequest("Choose the number to call from.".into()))?;
+    if edesy().is_none() {
         return Err(ApiError::BadRequest(ROUTE_ERR.into()));
-    };
+    }
     let window = Window {
         days: vec![1, 2, 3, 4, 5, 6, 7],
         from: b.window_from.clone().unwrap_or_else(|| "09:00".into()),
@@ -550,25 +498,23 @@ pub async fn create(
     let phones: Vec<String> = people.iter().map(|p| p.get("phone_e164")).collect();
 
     let rate = rate_paise(&s.db.pool).await.map_err(db)?;
-    let estimate = if own_key { 0 } else { rate * ids.len() as i64 };
+    let estimate = rate * ids.len() as i64;
     let id = jinz_core::new_id();
-    if !own_key {
-        if let jinz_db::credits::HoldResult::Insufficient { available_paise } =
-            s.db.place_hold(org, "voice", &id.to_string(), estimate)
-                .await?
-        {
-            return Err(ApiError::BadRequest(format!(
-                "Not enough credits. This list needs about ₹{:.0} and you have ₹{:.0}.",
-                estimate as f64 / 100.0,
-                available_paise.max(0) as f64 / 100.0
-            )));
-        }
+    if let jinz_db::credits::HoldResult::Insufficient { available_paise } =
+        s.db.place_hold(org, "voice", &id.to_string(), estimate)
+            .await?
+    {
+        return Err(ApiError::BadRequest(format!(
+            "Not enough credits. This list needs about ₹{:.0} and you have ₹{:.0}.",
+            estimate as f64 / 100.0,
+            available_paise.max(0) as f64 / 100.0
+        )));
     }
     let content = json!({
         "source": b.source, "text": b.text.as_deref().map(str::trim), "language": language,
-        "clip_id": b.clip_id, "from_number_id": b.from_number_id, "tag": tag,
+        "clip_id": b.clip_id, "from_number": from, "tag": tag,
         "name_fallback": b.name_fallback.as_deref().map(str::trim).filter(|t| !t.is_empty()),
-        "billing": if own_key { "own_key" } else { "credits" },
+        "billing": "credits",
     });
     let pacing = json!({ "concurrency": b.concurrency.unwrap_or(3).clamp(1, 10) });
     let mut tx = s.db.pool.begin().await.map_err(db)?;
@@ -576,10 +522,10 @@ pub async fn create(
         .bind(id).bind(org).bind(b.name.trim()).bind(&content).bind(&pacing)
         .bind(json!({ "window": window })).bind(estimate).bind(c.sub)
         .execute(&mut *tx).await.map_err(db)?;
-    sqlx::query("insert into calls (org_id, carrier, direction, from_e164, to_e164, contact_id, phone_number_id, handled_by, campaign_id, status)
-                 select $1, 'edesy', 'outbound', pn.e164, p.phone, p.id, pn.id, 'ivr', $2, 'queued'
-                 from unnest($3::uuid[], $4::text[]) as p(id, phone), phone_numbers pn where pn.id = $5")
-        .bind(org).bind(id).bind(&ids).bind(&phones).bind(b.from_number_id)
+    sqlx::query("insert into calls (org_id, carrier, direction, from_e164, to_e164, contact_id, handled_by, campaign_id, status)
+                 select $1, 'edesy', 'outbound', $5, p.phone, p.id, 'ivr', $2, 'queued'
+                 from unnest($3::uuid[], $4::text[]) as p(id, phone)")
+        .bind(org).bind(id).bind(&ids).bind(&phones).bind(&from)
         .execute(&mut *tx).await.map_err(db)?;
     tx.commit().await.map_err(db)?;
     Ok((
@@ -818,7 +764,7 @@ async fn run_campaign(
     let content: Value = camp.get("content");
     let stats: Value = camp.get("stats");
     let billing = content["billing"].as_str().unwrap_or("credits").to_string();
-    let Some((edesy, _)) = edesy_for(s, org).await? else {
+    let Some(edesy) = edesy() else {
         return pause_with(s, id, ROUTE_ERR).await;
     };
 

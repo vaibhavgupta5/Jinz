@@ -30,7 +30,7 @@ function SettingsPage() {
             ))}
           </ul>
         </nav>
-        <div>
+        <div className="min-w-0 max-w-3xl">
           <Numbers />
           <Team />
           <CallingRules />
@@ -73,31 +73,35 @@ function Numbers() {
   return (
     <SettingsSection id="numbers" title="WhatsApp numbers" description="Link a number by scanning a QR code, like WhatsApp Web. WhatsApp can block numbers that send too much, so use a number you can afford to lose and keep the speed on Safe.">
       {accounts.length > 0 ? (
-        <ul className="divide-y overflow-hidden rounded-lg border bg-card">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {accounts.map((a: WaAccount) => (
-            <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{a.display_name ?? "WhatsApp"}</p>
-                <p className="tabular text-sm text-muted-foreground">{a.phone_e164 ?? "Not linked to a phone yet"}</p>
+            <li key={a.id}>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{a.display_name ?? "WhatsApp"}</p>
+                  <p className="tabular text-sm text-muted-foreground">{a.phone_e164 ?? "Not linked to a phone yet"}</p>
+                </div>
+                <StatusBadge {...(accountStatus[a.status] ?? { tone: "neutral" as Tone, label: a.status })} />
+                {a.status === "connected" ? (
+                  <Button size="sm" variant="outline" onClick={() => ask(`You can link ${a.display_name ?? "this number"} again later by scanning a new code.`, { title: `Disconnect ${a.display_name ?? "this number"}?`, confirmLabel: "Disconnect" }).then((ok) => ok && logout.mutate(a.id))}>Disconnect</Button>
+                ) : (
+                  <Button size="sm" variant="brand" onClick={() => setConnecting(a)}>Connect</Button>
+                )}
               </div>
-              <StatusBadge {...(accountStatus[a.status] ?? { tone: "neutral" as Tone, label: a.status })} />
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-muted-foreground">Speed</span>
-                <select value={a.speed_preset} onChange={(e) => speed.mutate({ id: a.id, preset: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-sm text-foreground">
-                  <option value="safe">Safe</option><option value="normal">Normal</option><option value="fast">Fast (riskier)</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-muted-foreground">Inbox shows</span>
-                <select value={a.inbox_scope ?? "known"} onChange={(e) => speed.mutate({ id: a.id, scope: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-sm text-foreground">
-                  <option value="known">Only people I messaged</option><option value="all">Everyone who writes</option>
-                </select>
-              </label>
-              {a.status === "connected" ? (
-                <Button size="sm" variant="ghost" onClick={() => ask(`You can link ${a.display_name ?? "this number"} again later by scanning a new code.`, { title: `Disconnect ${a.display_name ?? "this number"}?`, confirmLabel: "Disconnect" }).then((ok) => ok && logout.mutate(a.id))}>Disconnect</Button>
-              ) : (
-                <Button size="sm" variant="brand" onClick={() => setConnecting(a)}>Connect</Button>
-              )}
+              <div className="grid gap-3 border-t bg-muted/40 px-4 py-3 sm:grid-cols-2">
+                <label className="space-y-1.5 text-sm">
+                  <span className="block text-muted-foreground">Sending speed</span>
+                  <select value={a.speed_preset} onChange={(e) => speed.mutate({ id: a.id, preset: e.target.value })} className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground">
+                    <option value="safe">Safe</option><option value="normal">Normal</option><option value="fast">Fast (riskier)</option>
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="block text-muted-foreground">Inbox shows</span>
+                  <select value={a.inbox_scope ?? "known"} onChange={(e) => speed.mutate({ id: a.id, scope: e.target.value })} className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground">
+                    <option value="known">Only people I messaged</option><option value="all">Everyone who writes</option>
+                  </select>
+                </label>
+              </div>
             </li>
           ))}
         </ul>
@@ -156,7 +160,6 @@ const providers = [
   { id: "openai", label: "OpenAI", hint: "From platform.openai.com" },
   { id: "anthropic", label: "Anthropic Claude", hint: "From console.anthropic.com" },
   { id: "sarvam", label: "Sarvam (voices)", hint: "From dashboard.sarvam.ai" },
-  { id: "edesy", label: "Edesy (phone calls)", hint: "From voice-app.edesy.in, API Keys page. Starts with sk_" },
 ];
 
 function AiKeys() {
@@ -172,7 +175,7 @@ function AiKeys() {
   });
   const remove = useMutation({ mutationFn: (p: string) => api(orgPath(`/provider-keys/${p}`), { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["keys"] }) });
   return (
-    <SettingsSection id="ai-keys" title="Keys" description="Your own keys for AI-written call messages (Gemini, OpenAI or Claude) and for phone calls (Edesy). You pay those companies directly at their price. We store each key encrypted and never show it again.">
+    <SettingsSection id="ai-keys" title="AI keys" description="Your own key lets AI write your call messages (Gemini, OpenAI or Claude). You pay that company directly at their price. We store the key encrypted and never show it again.">
       <ul className="divide-y rounded-lg border bg-card">
         {providers.map((p) => {
           const saved = keys.data?.keys.find((k) => k.provider === p.id);

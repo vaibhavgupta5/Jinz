@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, FileAudio, Phone, Plus, Sparkles, Square, Trash2, TriangleAlert, Upload, Volume2 } from "lucide-react";
+import { ArrowLeft, Check, FileAudio, Phone, Sparkles, Square, Trash2, TriangleAlert, Upload, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,6 @@ function NewCallCampaign() {
   const [to, setTo] = useState("21:00");
   const [attested, setAttested] = useState(false);
   const [brief, setBrief] = useState("");
-  const [newNumber, setNewNumber] = useState("");
   const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const speech = useSpeech(language);
@@ -105,18 +104,13 @@ function NewCallCampaign() {
     onSuccess: (r) => { setClipId(r.id); qc.invalidateQueries({ queryKey: ["voice-setup"] }); toast.success("Recording uploaded"); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const addNumber = useMutation({
-    mutationFn: () => api<{ id: string }>(orgPath("/voice/numbers"), { method: "POST", body: { e164: newNumber } }),
-    onSuccess: (r) => { setNumberId(r.id); setNewNumber(""); qc.invalidateQueries({ queryKey: ["voice-setup"] }); },
-    onError: (e) => toast.error((e as Error).message),
-  });
   const removeClip = useMutation({
     mutationFn: (id: string) => api(orgPath(`/voice/clips/${id}`), { method: "DELETE" }),
     onSuccess: (_, id) => { if (clipId === id) setClipId(null); qc.invalidateQueries({ queryKey: ["voice-setup"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
   const start = useMutation({
-    mutationFn: () => api<{ id: string }>(orgPath("/voice/campaigns"), { method: "POST", body: { name, source, text: source === "text" ? text : null, language, clip_id: source === "audio" ? clipId : null, from_number_id: number, tag, name_fallback: fallback || null, attested, window_from: from, window_to: to } }),
+    mutationFn: () => api<{ id: string }>(orgPath("/voice/campaigns"), { method: "POST", body: { name, source, text: source === "text" ? text : null, language, clip_id: source === "audio" ? clipId : null, from_number: number, tag, name_fallback: fallback || null, attested, window_from: from, window_to: to } }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["voice-campaigns"] }); qc.invalidateQueries({ queryKey: ["credits"] }); toast.success("Calling has started"); nav({ to: "/calls/$id", params: { id: r.id } }); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -125,8 +119,8 @@ function NewCallCampaign() {
   }
 
   const ready = name.trim() && number && attested && s?.can_call && (source === "text" ? text.trim().length > 0 : !!clipId) && from < to;
-  const cost = s?.own_key ? null : people * rate;
-  const short = cost !== null && credits.data ? cost > credits.data.balance_paise : false;
+  const cost = people * rate;
+  const short = credits.data ? cost > credits.data.balance_paise : false;
   const field = "text-sm text-muted-foreground";
 
   return (
@@ -134,7 +128,7 @@ function NewCallCampaign() {
       <Link to="/calls" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Calls</Link>
       <PageHeader title="New call campaign" description="We call each person once, play your message, and hang up. Nobody can reply on the call." />
       {s && !s.can_call ? (
-        <p role="status" className="mb-5 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" /><span>To place calls, add your Edesy API key in <Link to="/settings" className="font-medium underline underline-offset-4">Settings</Link> first.</span></p>
+        <p role="status" className="mb-5 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" /><span>Phone calling is not switched on for your account yet. You can set up your campaign now, but it cannot start until we turn it on.</span></p>
       ) : null}
       <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
         <Section n={1} title="Who to call" hint="People who asked to stop, or are on Do Not Disturb, are always left out.">
@@ -208,22 +202,18 @@ function NewCallCampaign() {
           )}
         </Section>
 
-        <Section n={3} title="Call from" hint="Use a number you bought on Edesy. Calls come from this number.">
+        <Section n={3} title="Call from" hint="People see one of our numbers when you call.">
           {s && s.numbers.length > 0 ? (
             <div className="grid gap-2 sm:grid-cols-2">
               {s.numbers.map((nm) => (
                 <label key={nm.id} className={cn("flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-accent/50", number === nm.id && "border-brand bg-accent ring-1 ring-brand")}>
                   <input type="radio" name="num" checked={number === nm.id} onChange={() => setNumberId(nm.id)} className="accent-[var(--brand)]" />
-                  <Phone className="size-4 text-muted-foreground" /><span className="tabular text-sm font-medium">{nm.e164}</span>{nm.label ? <span className="truncate text-sm text-muted-foreground">{nm.label}</span> : null}
+                  <Phone className="size-4 text-muted-foreground" /><span className="tabular text-sm font-medium">{nm.e164}</span>
                 </label>
               ))}
             </div>
-          ) : null}
-          <div className="flex max-w-md gap-2">
-            <Input value={newNumber} onChange={(e) => setNewNumber(e.target.value)} inputMode="tel" aria-label="Your Edesy number" placeholder="Your Edesy number, like 80 1234 5678" />
-            <Button type="button" variant="outline" disabled={newNumber.replace(/\D/g, "").length < 10 || addNumber.isPending} onClick={() => addNumber.mutate()}><Plus /> Add</Button>
-          </div>
-          <p className={field}>Indian rules need approved numbers for promotional calls. Make sure yours is allowed for what you send.</p>
+          ) : <p className={field}>No calling number is set up yet.</p>}
+          <p className={field}>Indian rules need approved numbers for promotional calls. Make sure what you send is allowed.</p>
         </Section>
 
         <Section n={4} title="Calling hours" hint="We only call inside these hours (India time). The rest waits until the next day.">
@@ -238,7 +228,7 @@ function NewCallCampaign() {
           </label>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
             <p className="text-sm text-muted-foreground">
-              {people ? <><span className="tabular font-medium text-foreground">{formatNumber(people)}</span> people{cost !== null ? <> · about <span className="tabular font-medium text-foreground">{formatPaise(cost)}</span> if each call lasts up to a minute ({formatPaise(rate)} a minute, only for answered calls)</> : " · billed to your Edesy account"}</> : "Pick who to call"}
+              {people ? <><span className="tabular font-medium text-foreground">{formatNumber(people)}</span> people · about <span className="tabular font-medium text-foreground">{formatPaise(cost)}</span> if each call lasts up to a minute ({formatPaise(rate)} a minute, only for answered calls)</> : "Pick who to call"}
               {short ? <span className="mt-1 block text-destructive">You do not have enough credits. Add credits first.</span> : null}
             </p>
             <Button type="submit" variant="brand" disabled={!ready || start.isPending || short}>{start.isPending ? "Starting…" : <><Check /> Start calling</>}</Button>

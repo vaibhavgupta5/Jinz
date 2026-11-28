@@ -76,8 +76,8 @@ function CallCampaign() {
               {c.source === "text" ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Language</dt><dd>{c.language === "hi-IN" ? "Hindi" : "English"}</dd></div> : null}
               <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Calling hours</dt><dd className="tabular">{c.window ? `${c.window.from} to ${c.window.to}` : "—"}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Who</dt><dd>{c.tag ?? "Everyone"}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Billing</dt><dd>{c.billing === "own_key" ? "Your Edesy account" : "Your credits"}</dd></div>
-              {c.billing !== "own_key" ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Spent</dt><dd className="tabular">{formatPaise(c.spent_paise)}</dd></div> : null}
+              <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Billing</dt><dd>Your credits</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Spent</dt><dd className="tabular">{formatPaise(c.spent_paise)}</dd></div>
             </dl>
           </section>
         </aside>
