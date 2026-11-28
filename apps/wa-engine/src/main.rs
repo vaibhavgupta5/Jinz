@@ -264,6 +264,14 @@ async fn inbound(db: Db, org: Uuid, account: Uuid, ctx: MessageContext) {
         .text_content()
         .map(str::to_string)
         .unwrap_or_else(|| "[Media message]".into());
+    match db.accepts_inbound(org, account, &phone).await {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(e) => {
+            warn!(error = ?e, "check inbox scope");
+            return;
+        }
+    }
     match db
         .ingest_inbound(org, account, &phone, &text, &ctx.info.id.to_string())
         .await

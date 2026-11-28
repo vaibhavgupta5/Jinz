@@ -83,7 +83,7 @@ export type Conversation = {
   tags: string[];
 };
 export type Message = { id: string; direction: "in" | "out"; body: string | null; status: string; sent_by: string; created_at: string };
-export type WaAccount = { id: string; display_name: string | null; phone_e164: string | null; status: string; speed_preset: "safe" | "normal" | "fast"; daily_cap: number; health_score: number };
+export type WaAccount = { id: string; display_name: string | null; phone_e164: string | null; status: string; speed_preset: "safe" | "normal" | "fast"; daily_cap: number; health_score: number; inbox_scope?: "known" | "all" };
 export type Automation = { id: string; name: string; status: "draft" | "on" | "off"; trigger: { type: string; words?: string[]; match?: string }; steps: { type: string; body?: string; minutes?: number; tag?: string }[]; runs: number };
 export type TextItem = { id: string; name: string; body: string };
 export type Report = { contacts: number; messages_sent: number; messages_failed: number; spent_paise: number };

@@ -52,19 +52,20 @@ pub async fn list_accounts(
     Path(org): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     s.authorize(org, c.sub, Permission::View).await?;
-    let rows = sqlx::query("select id, display_name, phone_e164, status, speed_preset, daily_cap, health_score from wa_accounts where org_id = $1 order by created_at")
+    let rows = sqlx::query("select id, display_name, phone_e164, status, speed_preset, daily_cap, health_score, inbox_scope from wa_accounts where org_id = $1 order by created_at")
         .bind(org).fetch_all(&s.db.pool).await.map_err(DbError::from)?;
     let items: Vec<Value> = rows.iter().map(|r| json!({
         "id": r.get::<Uuid, _>("id"), "display_name": r.get::<Option<String>, _>("display_name"), "phone_e164": r.get::<Option<String>, _>("phone_e164"),
         "status": r.get::<String, _>("status"), "speed_preset": r.get::<String, _>("speed_preset"),
-        "daily_cap": r.get::<i32, _>("daily_cap"), "health_score": r.get::<i16, _>("health_score"),
+        "inbox_scope": r.get::<String, _>("inbox_scope"), "daily_cap": r.get::<i32, _>("daily_cap"), "health_score": r.get::<i16, _>("health_score"),
     })).collect();
     Ok(Json(json!({ "accounts": items })))
 }
 
 #[derive(Deserialize)]
 pub struct SetSpeed {
-    speed_preset: String,
+    speed_preset: Option<String>,
+    inbox_scope: Option<String>,
 }
 
 pub async fn set_speed(
@@ -74,13 +75,25 @@ pub async fn set_speed(
     Json(b): Json<SetSpeed>,
 ) -> Result<Json<Value>, ApiError> {
     s.authorize(org, c.sub, Permission::ManageSettings).await?;
-    if !["safe", "normal", "fast"].contains(&b.speed_preset.as_str()) {
+    if b.speed_preset
+        .as_deref()
+        .is_some_and(|v| !["safe", "normal", "fast"].contains(&v))
+    {
         return Err(ApiError::BadRequest("Choose safe, normal or fast.".into()));
     }
-    let n = sqlx::query("update wa_accounts set speed_preset = $3 where id = $1 and org_id = $2")
+    if b.inbox_scope
+        .as_deref()
+        .is_some_and(|v| !["known", "all"].contains(&v))
+    {
+        return Err(ApiError::BadRequest(
+            "Choose known contacts or everyone.".into(),
+        ));
+    }
+    let n = sqlx::query("update wa_accounts set speed_preset = coalesce($3, speed_preset), inbox_scope = coalesce($4, inbox_scope) where id = $1 and org_id = $2")
         .bind(id)
         .bind(org)
         .bind(&b.speed_preset)
+        .bind(&b.inbox_scope)
         .execute(&s.db.pool)
         .await
         .map_err(DbError::from)?
@@ -88,7 +101,7 @@ pub async fn set_speed(
     if n == 0 {
         return Err(ApiError::NotFound);
     }
-    Ok(Json(json!({ "speed_preset": b.speed_preset })))
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Ask the WhatsApp service to connect this number and return the current QR code (if any).

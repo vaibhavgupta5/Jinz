@@ -57,6 +57,35 @@ pub fn is_opt_out(text: &str) -> bool {
 }
 
 impl Db {
+    /// Should this incoming chat go to Inbox? With the number set to "known", only people already in
+    /// Contacts (added, imported or messaged by a campaign) count; strangers and personal chats are skipped.
+    pub async fn accepts_inbound(
+        &self,
+        org: Uuid,
+        wa_account: Uuid,
+        from_e164: &str,
+    ) -> DbResult<bool> {
+        let scope: Option<String> =
+            sqlx::query_scalar("select inbox_scope from wa_accounts where id = $1")
+                .bind(wa_account)
+                .fetch_optional(&self.pool)
+                .await?;
+        if scope.as_deref() == Some("all") {
+            return Ok(true);
+        }
+        let known: Option<i32> = sqlx::query_scalar(
+            "select 1 from contacts c where c.org_id = $1 and c.phone_e164 = $2
+               and (c.source is distinct from 'whatsapp'
+                    or exists (select 1 from conversations cv join messages m on m.conversation_id = cv.id
+                               where cv.contact_id = c.id and m.direction = 'out'))",
+        )
+        .bind(org)
+        .bind(from_e164)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(known.is_some())
+    }
+
     /// Called by the WhatsApp engine for every incoming message.
     pub async fn ingest_inbound(
         &self,

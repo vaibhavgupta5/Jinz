@@ -20,7 +20,7 @@
 - BYOK keys are stored encrypted but not yet tested against the providers (status stays "unknown").
 - API now needs `MASTER_KEY` (base64, 32 bytes) and optionally `RAZORPAY_WEBHOOK_SECRET`.
 - Storage is Supabase Storage (S3 API), not Cloudflare R2. Env vars are `STORAGE_*`. Region comes from Dashboard > Storage > S3 Connection. Keep buckets private; use signed URLs. Untested until the first upload code exists.
-- Migrations are applied by hand with psql (no tracking table yet). Live Supabase DB is at migration 010 (applied 2026-11-28). New migrations: run `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f <file>`.
+- Migrations are applied by hand with psql (no tracking table yet). Live Supabase DB is at migration 011 (applied 2026-11-28). New migrations: run `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f <file>`.
 - Razorpay order creation and checkout are written but untested against Razorpay (no account yet). Signature verification and crediting are tested.
 - Agents are saved configuration only; nothing runs them (no carrier). Calls page lists rows from `calls`, which nothing writes yet.
 - Team invites work as a link the owner copies (no email sending yet).
@@ -29,3 +29,4 @@
 - NOT built yet: design-pass items (keyboard shortcuts, saved views, undo toasts, status dots instead of pills). Confirm dialogs now use the app's own dialog.
 - GitHub workflows are written in .github/workflows but have never run (no remote yet). The watchdog stays off until the repository variable JINZ_API_URL and secret JINZ_ADMIN_PASSWORD are set.
 - The API integration tests skip themselves (and still print "ok") when the test Postgres on port 54398 is not running. Start it with `docker start jinz-pg` before trusting a green run.
+- Inbox scope per number (`wa_accounts.inbox_scope`, default `known`): the engine drops incoming chats from people who are not in Contacts (added/imported, or messaged from here). Set to "Everyone who writes" in Settings to catch new leads; then the "new person messages" automation can start too.

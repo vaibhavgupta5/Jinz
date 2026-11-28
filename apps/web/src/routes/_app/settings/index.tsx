@@ -62,7 +62,7 @@ function Numbers() {
     onError: (e) => toast.error((e as Error).message),
   });
   const speed = useMutation({
-    mutationFn: ({ id, preset }: { id: string; preset: string }) => api(orgPath(`/wa-accounts/${id}`), { method: "PATCH", body: { speed_preset: preset } }),
+    mutationFn: ({ id, preset, scope }: { id: string; preset?: string; scope?: string }) => api(orgPath(`/wa-accounts/${id}`), { method: "PATCH", body: { speed_preset: preset, inbox_scope: scope } }),
     onSuccess: refresh,
   });
   const logout = useMutation({
@@ -85,6 +85,12 @@ function Numbers() {
                 <span className="text-muted-foreground">Speed</span>
                 <select value={a.speed_preset} onChange={(e) => speed.mutate({ id: a.id, preset: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-sm text-foreground">
                   <option value="safe">Safe</option><option value="normal">Normal</option><option value="fast">Fast (riskier)</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <span className="text-muted-foreground">Inbox shows</span>
+                <select value={a.inbox_scope ?? "known"} onChange={(e) => speed.mutate({ id: a.id, scope: e.target.value })} className="h-8 rounded-md border bg-background px-2 text-sm text-foreground">
+                  <option value="known">Only my contacts</option><option value="all">Everyone who writes</option>
                 </select>
               </label>
               {a.status === "connected" ? (
