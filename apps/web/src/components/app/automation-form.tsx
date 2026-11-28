@@ -12,7 +12,7 @@ import { api, orgPath } from "@/lib/api";
 
 type Step = { type: "send"; body: string } | { type: "wait"; minutes: number } | { type: "tag"; tag: string };
 
-export type AutomationInit = { id?: string; name: string; kind: "keyword" | "new_contact"; words: string; steps: Step[]; on?: boolean };
+export type AutomationInit = { id?: string; name: string; kind: "keyword" | "new_contact"; words: string; match?: "exact" | "contains"; steps: Step[]; on?: boolean };
 
 export function AutomationForm({ init }: { init?: AutomationInit }) {
   const navigate = useNavigate();
@@ -20,10 +20,11 @@ export function AutomationForm({ init }: { init?: AutomationInit }) {
   const editing = !!init?.id;
   const [name, setName] = useState(init?.name ?? "");
   const [kind, setKind] = useState<"keyword" | "new_contact">(init?.kind ?? "keyword");
+  const [match, setMatch] = useState<"exact" | "contains">(init?.match ?? "exact");
   const [words, setWords] = useState(init?.words ?? "price, rate");
   const [steps, setSteps] = useState<Step[]>(init?.steps ?? [{ type: "send", body: "Hi {name:there}, thanks for writing! " }]);
 
-  const payload = { name, trigger: kind === "keyword" ? { type: "keyword", words: words.split(",").map((w) => w.trim()).filter(Boolean) } : { type: "new_contact" }, steps };
+  const payload = { name, trigger: kind === "keyword" ? { type: "keyword", match, words: words.split(",").map((w) => w.trim()).filter(Boolean) } : { type: "new_contact" }, steps };
   const save = useMutation({
     mutationFn: async (on: boolean | null) => {
       if (editing) {
@@ -64,6 +65,12 @@ export function AutomationForm({ init }: { init?: AutomationInit }) {
               <Label htmlFor="words">Words to listen for</Label>
               <Input id="words" value={words} onChange={(e) => setWords(e.target.value)} />
               <p className="text-sm text-muted-foreground">Separate with commas. Capital letters do not matter.</p>
+              <div className="flex gap-2 pt-1" role="group" aria-label="How to match">
+                {([["exact", "Message is exactly the word"], ["contains", "Message contains the word"]] as const).map(([k, label]) => (
+                  <Button key={k} type="button" size="sm" variant={match === k ? "default" : "outline"} onClick={() => setMatch(k)}>{label}</Button>
+                ))}
+              </div>
+              <p className="text-sm text-muted-foreground">{match === "exact" ? "“hi” replies to “hi” only, not “hi there”." : "“hi” replies to “hi there”, but never to “helohi” or “this”."}</p>
             </div>
           ) : null}
         </section>

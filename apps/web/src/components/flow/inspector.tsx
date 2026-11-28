@@ -40,7 +40,7 @@ export function Inspector({ node, onChange, onDelete, fieldKeys }: { node: FlowN
       </div>
 
       {node.type === "trigger_keyword" ? (
-        <div className="space-y-2"><Label htmlFor="words">Words to listen for</Label><Input id="words" value={((d.words as string[]) ?? []).join(", ")} onChange={(e) => set({ words: e.target.value.split(",").map((w) => w.trim()) })} placeholder="price, rate, cost" /><p className="text-xs text-muted-foreground">Separate with commas. Capital letters do not matter.</p></div>
+        <div className="space-y-2"><Label htmlFor="words">Words to listen for</Label><Input id="words" value={((d.words as string[]) ?? []).join(", ")} onChange={(e) => set({ words: e.target.value.split(",").map((w) => w.trim()) })} placeholder="price, rate, cost" /><p className="text-xs text-muted-foreground">Separate with commas. Capital letters do not matter.</p><Label htmlFor="match">Match</Label><select id="match" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={(d.match as string) === "exact" ? "exact" : "contains"} onChange={(e) => set({ match: e.target.value })}><option value="exact">Message is exactly the word</option><option value="contains">Message contains the word</option></select></div>
       ) : null}
       {node.type === "trigger_tag" || node.type === "tag" ? (
         <div className="space-y-2"><Label htmlFor="tg">Tag</Label><Input id="tg" value={str("tag")} onChange={(e) => set({ tag: e.target.value })} placeholder="asked-price" /></div>

@@ -188,3 +188,65 @@ mod tests {
         assert_eq!(f.sent.lock().unwrap().len(), 1);
     }
 }
+
+/// Does an incoming message match a keyword trigger?
+/// `exact`: the whole message equals one of the words. Anything else (`contains`): one of the
+/// words or phrases appears as a whole word, so "hi" matches "hi there" but not "helohi".
+/// Capitals, spacing and trailing punctuation are ignored.
+pub fn keyword_hit<S: AsRef<str>>(words: &[S], mode: Option<&str>, text: &str) -> bool {
+    fn norm(s: &str) -> String {
+        let cleaned: String = s
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect();
+        cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+    let msg = norm(text);
+    if msg.is_empty() {
+        return false;
+    }
+    let padded = format!(" {msg} ");
+    words.iter().any(|w| {
+        let w = norm(w.as_ref());
+        if w.is_empty() {
+            return false;
+        }
+        if mode == Some("exact") {
+            msg == w
+        } else {
+            padded.contains(&format!(" {w} "))
+        }
+    })
+}
+
+#[cfg(test)]
+mod keyword_tests {
+    use super::keyword_hit;
+
+    #[test]
+    fn whole_words_only() {
+        let w = ["hi"];
+        assert!(keyword_hit(&w, Some("contains"), "Hi there!"));
+        assert!(keyword_hit(&w, None, "oh hi"));
+        assert!(!keyword_hit(&w, Some("contains"), "helohi"));
+        assert!(!keyword_hit(&w, Some("contains"), "this"));
+    }
+
+    #[test]
+    fn exact_needs_the_whole_message() {
+        let w = ["hi"];
+        assert!(keyword_hit(&w, Some("exact"), " HI! "));
+        assert!(!keyword_hit(&w, Some("exact"), "hi there"));
+        assert!(!keyword_hit(&w, Some("exact"), "helohi"));
+    }
+
+    #[test]
+    fn phrases_work() {
+        assert!(keyword_hit(
+            &["what is the price"],
+            Some("contains"),
+            "Hey, what is the price?"
+        ));
+    }
+}

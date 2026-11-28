@@ -94,14 +94,10 @@ pub async fn on_inbound(
         let Some(t) = trigger(&graph) else { continue };
         let hit = match t["type"].as_str() {
             Some("trigger_new") => ing.new_contact,
-            Some("trigger_keyword") => {
-                let low = body.to_lowercase();
-                t["data"]["words"].as_array().is_some_and(|w| {
-                    w.iter()
-                        .filter_map(Value::as_str)
-                        .any(|x| low.contains(&x.trim().to_lowercase()))
-                })
-            }
+            Some("trigger_keyword") => t["data"]["words"].as_array().is_some_and(|w| {
+                let words: Vec<&str> = w.iter().filter_map(Value::as_str).collect();
+                jinz_wa::keyword_hit(&words, t["data"]["match"].as_str(), body)
+            }),
             _ => false,
         };
         if hit

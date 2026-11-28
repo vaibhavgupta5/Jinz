@@ -67,9 +67,8 @@ pub fn validate(trigger: &Value, steps: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn keyword_matches(words: &[String], text: &str) -> bool {
-    let t = text.to_lowercase();
-    words.iter().any(|w| t.contains(&w.trim().to_lowercase()))
+fn keyword_matches(words: &[String], mode: Option<&str>, text: &str) -> bool {
+    jinz_wa::keyword_hit(words, mode, text)
 }
 
 /// Start runs for every active automation whose trigger matches. Opted-out people start nothing.
@@ -97,7 +96,7 @@ pub async fn on_inbound(db: &Db, org: Uuid, ing: &Ingested, body: &str) -> DbRes
                             .collect()
                     })
                     .unwrap_or_default();
-                keyword_matches(&words, body)
+                keyword_matches(&words, trigger["match"].as_str(), body)
             }
             _ => false,
         };
@@ -325,9 +324,10 @@ mod tests {
     }
 
     #[test]
-    fn keywords_match_anywhere_ignoring_case() {
+    fn keywords_match_whole_words_ignoring_case() {
         let w = vec!["Price".to_string(), "rate".to_string()];
-        assert!(keyword_matches(&w, "What is the PRICE?"));
-        assert!(!keyword_matches(&w, "hello"));
+        assert!(keyword_matches(&w, None, "What is the PRICE?"));
+        assert!(!keyword_matches(&w, None, "hello"));
+        assert!(!keyword_matches(&w, None, "pricey"));
     }
 }

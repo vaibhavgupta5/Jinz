@@ -19,6 +19,7 @@ function Edit() {
         name: d.name,
         kind: d.trigger.type === "keyword" ? "keyword" : "new_contact",
         words: (d.trigger.words ?? []).join(", "),
+        match: d.trigger.match === "exact" ? "exact" : "contains",
         steps: d.steps as never,
       }}
     />

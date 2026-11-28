@@ -11,7 +11,7 @@ export type Meta = { title: string; group: "Start" | "Do" | "Wait" | "Decide" | 
 
 const one = [{ id: "out", label: "" }];
 export const meta: Record<Kind, Meta> = {
-  trigger_keyword: { title: "Someone writes a word", group: "Start", icon: KeyRound, help: "Starts when a message contains one of your words.", handles: one, data: { words: ["price"] } },
+  trigger_keyword: { title: "Someone writes a word", group: "Start", icon: KeyRound, help: "Starts when a message contains one of your words.", handles: one, data: { words: ["price"], match: "exact" } },
   trigger_new: { title: "A new person messages", group: "Start", icon: UserPlus, help: "Starts the first time someone new writes to you.", handles: one, data: {} },
   trigger_tag: { title: "A tag is added", group: "Start", icon: Tag, help: "Starts when a contact gets a tag.", handles: one, data: { tag: "" } },
   trigger_time: { title: "At a date and time", group: "Start", icon: CalendarClock, help: "Starts once, at the time you choose, for everyone with a tag (or everyone).", handles: one, data: { at: "", tag: "" } },
